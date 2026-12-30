@@ -47,7 +47,7 @@ def _model_roots():
     return list(dict.fromkeys(str(p.resolve()) for p in roots if p.is_dir()))
 
 
-def _ensure(vram_mode="自动", auto_release=True):
+def _ensure(vram_mode="自动", auto_release=True, task_rows=None):
     if vram_mode not in _VRAM_MODES or not isinstance(auto_release, bool):
         raise ValueError("显存模式请选择自动、低显存或高显存，自动释放显存请使用开关。")
     root = _service_dir()
@@ -55,6 +55,8 @@ def _ensure(vram_mode="自动", auto_release=True):
     from comfy.cli_args import args
     cmd = [sys.executable, "-s", "-X", "utf8", str(bridge), "--home", str(root),
            "ensure", "--comfy-port", str(args.port), "--vram-mode", _VRAM_MODES[vram_mode]]
+    if task_rows is not None:
+        cmd.extend(["--task-rows", str(task_rows)])
     if not auto_release:
         cmd.append("--keep-loaded")
     if not (root / "dapao-tela.json").exists():
@@ -90,7 +92,7 @@ class DapaoTelaMagi2AutoStart:
         return {"required": {}, "hidden": {"graph_prompt":"PROMPT", "node_id":"UNIQUE_ID"}, "optional": {
             "vram_mode": (list(_VRAM_MODES), {
                 "default": "自动", "display_name": "显存模式",
-                "tooltip": "仅调整运行时显存策略，保持所选模型。显存紧张时选低显存，留有余量时可尝试高显存。",
+                "tooltip": "自动根据已验证引擎、画面、时长、帧率、参考素材及空闲显存分配权重预算。明细看实际素材输出。低显存和高显存保留手动策略。",
             }),
             "auto_release": ("BOOLEAN", {
                 "default": True, "display_name": "自动释放显存", "label_on": "开启", "label_off": "关闭",
@@ -111,12 +113,23 @@ class DapaoTelaMagi2AutoStart:
                         and len(owner) == 2 and str(owner[0]) == str(node_id) and owner[1] == 0):
                     raise ValueError("这是旧版接线。请把 TelaFreeVRAM 的 server 改接本节点第二个输出「释放控制」，再关闭自动释放。")
         _check_upstream()
+        rows = None
+        if vram_mode == "自动" and auto_release and graph_prompt and node_id is not None:
+            from .media import estimate_task_rows
+            rows = estimate_task_rows(graph_prompt, node_id)
         with _lock:
-            state = _ensure(vram_mode, auto_release)
+            state = (_ensure(vram_mode, auto_release, task_rows=rows) if rows is not None
+                     else _ensure(vram_mode, auto_release))
         _log.info("[dapao-TELA] MAGI-2 %s PID=%s %s ABI=%s version=%s vram_mode=%s auto_release=%s budget=%s idle_s=%s",
                   state["action"], state["pid"], state["url"], state["abi"], state["version"],
                   vram_mode, auto_release, state.get("vram_budget"), state.get("idle_unload_seconds"))
         server = {"server_url": state["url"], "model": "", "api_key": ""}
+        if vram_mode == "自动" and state.get("vram_budget"):
+            source = "按任务" if state.get("task_plan") else "沿用配置"
+            budget = state["vram_budget"]
+            server["dapao_vram"] = f"自动显存 · {source} · 常驻权重预算 {budget}（非显存峰值）"
+            _log.info("[dapao-TELA] %s · 预估行数=%s · 启动前空闲 MiB=%s",
+                      server["dapao_vram"], rows, state.get("free_vram_mib"))
         if not auto_release:
             from comfy_execution.graph import ExecutionBlocker
             return server, ExecutionBlocker(None)

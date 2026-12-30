@@ -210,6 +210,28 @@ def free_vram_mib():
         return None
 
 
+# Local R2 W4A8 build with workspace auto-rebudget and a hard 4 GiB engine guard.
+# Re-calibrate the workspace bound before opting another engine into increased residency.
+_R2_FILES = {
+    "tela.exe": "1b94f87f521d80ccd5f4ca318e5ea78f8f2c01a73db0b324f008a38f33fc53b9",
+    "tela.dll": "c4a2e8e2ca119ca6a7c6eab01d969dea67634e2b080f8dc12f7285838f6f8834",
+    "tela_w4a4.dll": "55f1283a9e2fc27781b9adab0cfb09df8a3c6a458b6c47dba435d96318dcc1bf",
+}
+
+
+def task_budget(free_mib, rows):
+    """Return only a residency budget. Never change the request to fit the GPU."""
+    if type(rows) is not int or not 1 <= rows <= 262143 or free_mib is None:
+        return None
+    if free_mib < 26 * 1024:
+        return "1gb"
+    # R2 empirical working space = 120 KiB per estimated row + 2 GiB for
+    # fixed overhead, plus 4 GiB engine reserve and 512 MiB of headroom.
+    reserve_mib = (rows * 120 + 1023) // 1024 + 6656
+    gib = (free_mib - reserve_mib) // 1024
+    return f"{min(6, max(1, gib))}gb"
+
+
 def high_budget(free_mib):
     # Retain 24 GiB for the sampler, codec workspace and CUDA overhead.
     return "2gb" if free_mib is None else f"{min(6, max(1, free_mib // 1024 - 24))}gb"
@@ -229,7 +251,7 @@ def only_policy_changed(previous, desired):
     return bool(changed) and changed <= policy
 
 
-def ensure(home, record, vram_mode="auto", keep_loaded=False):
+def ensure(home, record, vram_mode="auto", keep_loaded=False, task_rows=None):
     require(vram_mode in {"auto", "low", "high"}, "不支持的显存档位。")
     folder = bin_dir(home, record["name"])
     args, env = paths(home)
@@ -238,7 +260,14 @@ def ensure(home, record, vram_mode="auto", keep_loaded=False):
     cmd[cmd.index("--idle-unload-seconds") + 1] = str(idle_seconds)
     free_mib = free_vram_mib() if vram_mode != "low" else None
     budget_idx = cmd.index("--vram-budget") + 1 if "--vram-budget" in cmd else None
-    if budget_idx is not None and vram_mode != "auto":
+    plan = None
+    if (vram_mode == "auto" and not keep_loaded and budget_idx is not None
+            and cmd[budget_idx].lower() == "2gb" and record.get("reference_format") == 2
+            and record.get("abi") == 5 and record.get("sha256") == _R2_FILES):
+        plan = task_budget(free_mib, task_rows)
+    if plan is not None:
+        cmd[budget_idx] = plan
+    elif budget_idx is not None and vram_mode != "auto":
         cmd[budget_idx] = "1gb" if vram_mode == "low" else high_budget(free_mib)
     elif budget_idx is not None and free_mib is not None and free_mib < 26 * 1024:
         # Only downshift the default. Preserve users' explicit custom budgets.
@@ -298,7 +327,7 @@ def ensure(home, record, vram_mode="auto", keep_loaded=False):
                 version=data["version"], abi=data["abi_version"], runtime=record["name"],
                 vram_mode=vram_mode, vram_budget=cmd[budget_idx] if budget_idx is not None else None,
                 idle_unload_seconds=idle_seconds, auto_release=not keep_loaded, restarted=restart,
-                free_vram_mib=free_mib)
+                free_vram_mib=free_mib, task_plan=bool(plan), task_rows=task_rows)
 
 
 def probe(home, name):
@@ -356,6 +385,7 @@ def main():
     parser.add_argument("--comfy-port", type=int, default=8188)
     parser.add_argument("--vram-mode", choices=("auto", "low", "high"), default="auto")
     parser.add_argument("--keep-loaded", action="store_true")
+    parser.add_argument("--task-rows", type=int, default=None, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.command == "ensure":
         args.home.mkdir(parents=True, exist_ok=True)
@@ -373,7 +403,8 @@ def main():
         state = read(index) if index.exists() else {"active": {"name": "runtime"}}
         current = state["active"]
         if args.command == "ensure":
-            result = ensure(home, current, vram_mode=args.vram_mode, keep_loaded=args.keep_loaded)
+            hints = {"task_rows": args.task_rows} if args.task_rows is not None else {}
+            result = ensure(home, current, vram_mode=args.vram_mode, keep_loaded=args.keep_loaded, **hints)
         elif args.command == "stop":
             require(listening(PORT), "TELA 未运行。")
             pid = read(home / "service.json")["pid"]

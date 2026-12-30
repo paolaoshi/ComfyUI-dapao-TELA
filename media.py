@@ -380,6 +380,86 @@ def _segments(mode, track, assets, groups, guide, folder):
 
 
 
+def estimate_task_rows(graph, server_id):
+    """Only plan for an unambiguous local Media -> Render chain, before starting TELA."""
+    def connected(value, source, slot):
+        return (isinstance(value, (tuple, list)) and len(value) == 2
+                and str(value[0]) == str(source) and value[1] == slot)
+
+    if (not isinstance(graph, dict) or server_id is None
+            or any(not isinstance(node, dict) or not isinstance(node.get("inputs", {}), dict)
+                   for node in graph.values())):
+        return None
+    consumers = [(k, node) for k, node in graph.items()
+                 if connected(node.get("inputs", {}).get("server"), server_id, 0)]
+    media = [(k, node["inputs"]) for k, node in consumers if node.get("class_type") == "DapaoTelaMagi2Media"]
+    renders = [node["inputs"] for _, node in consumers if node.get("class_type") == "TelaVideoRender"]
+    if len(consumers) != 2 or len(media) != 1 or len(renders) != 1:
+        return None
+    (mid, values), render = media[0], renders[0]
+    slots = {"advanced": 1, "prompt": 2, "size": 3, "frames": 4}
+    if not all(connected(render.get(key), mid, slot) for key, slot in slots.items()):
+        return None
+    if any(render.get(key) for key in ("seconds", "control_video_path", "remake", "pins", "window_frames",
+                                       "model", "quant", "prompt_neg")):
+        return None
+    if render.get("ref_image") and not connected(render["ref_image"], mid, 0):
+        return None
+    advanced = values.get("advanced")
+    if advanced:
+        if not isinstance(advanced, (tuple, list)) or len(advanced) != 2 or advanced[1] != 0:
+            return None
+        opts = graph.get(str(advanced[0]), {})
+        if (opts.get("class_type") != "TelaAdvancedOptions"
+                or any(opts.get("inputs", {}).get(k) for k in
+                       ("extra_options", "latent_upscaler", "controlnet", "ref_tokens", "ref_cache", "step_cache"))):
+            return None
+    width, height = values.get("width"), values.get("height")
+    seconds, fps = values.get("seconds"), values.get("fps")
+    mode, track, prompt = values.get("mode"), values.get("track"), values.get("prompt")
+    if (any(type(side) is not int or side % 16 or not 128 <= side <= 2048 for side in (width, height))
+            or type(seconds) not in (float, int) or not 1 <= seconds <= 30 or fps not in (12.5, 25)
+            or mode not in MODES or track not in TRACKS or not isinstance(prompt, str)
+            or values.get("extra_refs")):
+        return None
+    try:
+        from .conditioning import _target_rows
+        frames = math.ceil(seconds * fps - 1e-6)
+        rows = _target_rows(width, height, frames / fps, fps)
+        # UTF-8 byte bound for ordinary text. Actual encoded sizes are rechecked in the engine.
+        rows += 512 + len(prompt.encode("utf-8"))
+        assets = values.get("assets", "{}")
+        mode = _resolve_mode(mode, track, assets, values.get("first_override"))
+        if mode in USE_FIRST:
+            rows += width // 16 * (height // 16)
+        if mode in USE_REFS:
+            for item in _read_assets(assets).get("items", []):
+                if not item.get("enabled", True):
+                    continue
+                kind = item["kind"]
+                if kind == "image":
+                    rows += 4200  # largest Wan image bucket, including padding
+                elif kind == "audio":
+                    rows += 1335
+                elif kind == "video":
+                    # Upper bounds from the reference encoder. Do not open files or run encoders here.
+                    span = item.get("clip")
+                    if span is None:
+                        duration = 30.1
+                    else:
+                        start, end = span
+                        duration = float(end) - float(start)
+                        if not 1.9 <= duration <= 30.1:
+                            return None
+                    rows += 1792 * (1 + math.ceil((duration + 0.1) * 12.5 / 4)) + 1335
+                else:
+                    return None
+        return min(rows, 262143)
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+        # Optional sizing must not bypass or replace the regular media validation.
+        return None
+
+
 class DapaoTelaMagi2Media:
     CATEGORY = "dapao-TELA"
     FUNCTION = "route"
@@ -487,6 +567,8 @@ class DapaoTelaMagi2Media:
             opts['extra_options']=extras
         if auto:
             lines[0]="智能识别 · "+lines[0]
+        if server and server.get("dapao_vram"):
+            lines.append(server["dapao_vram"])
         msg='\n'.join(lines)
         for alias,label in labels.items():
             msg=msg.replace(alias,label)
