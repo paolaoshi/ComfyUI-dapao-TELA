@@ -3,7 +3,7 @@ import { api } from "../../scripts/api.js";
 
 // This module touches only the media controls of DapaoTelaMagi2Media.
 const NODE = "DapaoTelaMagi2Media";
-const PANEL_HEIGHT = 430;
+const PANEL_HEIGHT = 622;
 const MODE = ["文生视频","首帧图生","多模态参考","首帧＋多模态"];
 const TRACK = ["生成声音","锁定整轨","前段原声＋续声"];
 const TYPES = ["image","video","audio"];
@@ -42,318 +42,605 @@ function button(text, fn, cls="", title=""){
     b.onclick=ev=>{ev.preventDefault();ev.stopPropagation();fn(ev);};
     return b;
 }
-const css = `
-:host{font:13px/1.35 "Microsoft YaHei UI",sans-serif;color:#e1eeed;background:#101d23;box-sizing:border-box;min-height:0;overflow:auto;border:1px solid #376461;border-radius:10px;scrollbar-width:thin;display:block;height:100%;overscroll-behavior:contain;color-scheme:dark}
-*{box-sizing:border-box} [hidden]{display:none!important} main{padding:8px;display:grid;gap:7px;min-width:500px}
-button,select{font:inherit;color:inherit;cursor:pointer;border:1px solid #36525d;border-radius:7px;background:#20333e;padding:4px 7px;white-space:nowrap}
-button:hover,select:hover{border-color:#78ddcc;background:#284550}
-button:focus-visible,select:focus-visible{outline:2px solid #f6c675}
-button:disabled{cursor:default;opacity:.45}
-small{color:#a6bdc5;font-size:12px}strong{font-weight:650}em{font-style:normal;color:#86dfce}
-.spread,.row,.actions{display:flex;align-items:center;gap:6px;min-width:0}.spread{justify-content:space-between}.wrap{flex-wrap:wrap}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;min-width:0}
-.pill{font-size:12px;color:#7adccc;border:1px solid #38675f;background:#163833;border-radius:14px;padding:3px 10px}
-nav{display:flex;gap:6px}nav button{flex:1;font-weight:550;padding:5px 4px}
-button.on,.primary{color:#0b302d;background:#83e0c9;font-weight:700;border-color:#83e0c9}
-button.on:hover,.primary:hover{background:#a0ebd8}
-.group{background:#172932;border:1px solid #304850;border-radius:9px;padding:7px;min-width:0;display:grid;gap:6px}
-.group.used{border-color:#438e7d;background:#162f32}
-.slot{display:flex;align-items:center;gap:8px;min-height:41px;overflow:hidden}
-.cover{width:62px;height:40px;display:grid;place-items:center;flex-shrink:0;padding:0;overflow:hidden;background:#0b151a;color:#91d7cb;font-weight:bold}
-.cover img,.cover video{object-fit:contain;width:100%;height:38px}
-.file{flex:1;min-width:0}.file span,.file b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.file b{font-size:13px}
-.file span{font-size:12px;color:#a5bbc4}
-.slot button:not(.cover),.actions button,.nav button,select{font-size:12px;padding:4px 7px}
-.tray{border:1px dashed #547b80;padding:5px 7px;border-radius:8px;text-align:center;color:#9cccc9;background:#14272e}
-.over{background:#245448!important;border-color:#9ff9d6!important}
-.refs{display:grid;gap:6px;max-height:156px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
-.item{display:grid;gap:7px;align-items:center;background:#0f2028;border:1px solid #2c424d;border-radius:8px;padding:4px 6px;grid-template-columns:22px 62px minmax(90px,1fr) auto}
-.item.active{border-left:3px solid #74d4bf}
-.item input{width:18px;height:18px;accent-color:#56c8ae;cursor:pointer;margin:0}
-.tag{font-size:12px;color:#91e4cd;background:#153a34;border-color:#2d5d58;padding:2px 7px;font-family:Consolas,monospace}
-.tag.off{border:0;color:#a0b3ba;background:transparent;padding:1px}
-.item .actions{justify-content:end;gap:4px;flex-wrap:wrap;max-width:300px}
-.status{color:#a6cfc3;line-height:1.5;font-size:13px;white-space:pre-line}
-.warn{color:#ffd399}.fail{color:#ffb2a1}
-.foot{padding:4px 6px;background:#13252c;border-radius:6px;display:grid;gap:6px}
-.nav button{flex:auto}.link{color:#8fdbcd}
-select{background:#11212a;max-width:230px}
-dialog{max-width:85vw;max-height:86vh;border:1px solid #54988b;border-radius:12px;background:#102028;color:white;padding:18px;}
-dialog::backdrop{background:#000a}dialog img,dialog video{object-fit:contain;max-width:78vw;max-height:70vh;display:block;margin-top:12px}dialog audio{width:450px;max-width:78vw;margin-top:14px}
-`;
+const css=":host{display:block;box-sizing:border-box;height:100%;min-width:0;color:#d4e2eb;color-scheme:dark;font:13px/1.45 \"Microsoft YaHei UI\",\"Microsoft YaHei\",sans-serif;--blue:#20bce5;--edge:#344752;--soft:#94aab9;--bg:#111b25;--focus:#15374a;overscroll-behavior:contain}\n*{box-sizing:border-box;scrollbar-color:#475868 transparent;scrollbar-width:thin}\nmain{height:100%;min-height:0;display:flex;gap:8px;flex-direction:column;padding:5px 1px 1px}\nbutton,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button{background:transparent;border:0;padding:4px 8px;border-radius:5px;white-space:nowrap}\nbutton:hover,button:focus-visible{color:#fff;background:#2d4558}button:disabled{opacity:.48;cursor:default}\ninput,select{min-width:0;border-radius:5px;border:1px solid #42505c;background:#121d26;padding:4px 6px}\nbutton:focus-visible,select:focus-visible,input:focus-visible,.editor:focus,.drop:focus-visible{outline:1px solid var(--blue);outline-offset:-1px}\n[hidden]{display:none!important}\n.top,.footer,.row,.caption{display:flex;align-items:center;gap:7px}\n.top,.footer,.caption{justify-content:space-between}\n.top{color:var(--blue);font-size:13px;min-height:24px}\n.top b{font-weight:600;display:inline-flex;align-items:center;gap:7px}\n.top b:before{content:\"\";width:6px;height:6px;background:var(--blue);border-radius:50%}\nsmall,.footer,.caption{color:var(--soft);font-size:12px}\nnav{display:flex;border:1px solid #384e5f;border-radius:8px;background:#142030;overflow:hidden;min-height:34px}\nnav button{flex:1;border-radius:0;font-size:14px;font-weight:600;transition:background .13s}\nnav button.on,.primary{background:#13abd5;color:#062230;font-weight:650}\nnav button.on:hover,.primary:hover{background:#36c4e9;color:#03202b}\n.depot{display:grid;gap:7px;padding:7px;background:var(--bg);border-radius:8px;border:1px solid var(--edge)}\n.duo{display:grid;grid-template-columns:1fr 1fr;gap:7px}\n.drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;border:1px dashed #3b5567;border-radius:6px;background:#101a24;color:#dceaf6;outline:0;cursor:pointer;position:relative;min-height:118px}\n.drop:hover,.drop.over,.depot.over{border-color:var(--blue);background:var(--focus)}\n.drop b{font-weight:580}.drop .icon{display:flex;align-items:center;color:var(--blue)}\n.drop svg{width:21px;height:21px}\n.drop small{font-size:12px;color:#92aabc}\n.drop.wide{align-items:flex-start;padding:14px 19px;min-height:108px}\n.drop.wide .row{font-weight:600}\n.drop.mini{min-height:99px}.drop.mini svg{width:17px}\n.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(106px,1fr));gap:7px;max-height:231px;overflow:auto}\n.card{position:relative;min-width:0;border:1px solid #405161;background:#0c141c;border-radius:6px;overflow:hidden;display:flex;flex-direction:column}\n.card:hover,.card:focus-within{border-color:#59bcda}\n.card.disabled{border-style:dashed;opacity:.57}\n.card .media{padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;width:100%;height:82px;overflow:hidden;color:#c7dfef}\n.duo .card .media{height:109px}\n.media img,.media video{width:100%;height:100%;object-fit:contain;pointer-events:none}\n.media audio{display:none}\n.media .wave{font-size:24px;letter-spacing:3px;line-height:1.3;color:var(--blue)}\n.media .badge,.media .duration{position:absolute;font-size:11px;padding:2px 5px;background:#08131fd9;color:#cceefb;border-radius:4px;line-height:1.3}\n.media .badge{top:4px;left:4px}.media .duration{right:4px;bottom:4px}\n.media .badge.cyan{color:#55d8fc}\n.tools{display:none;position:absolute;z-index:2;right:3px;top:3px;gap:2px;max-width:100%;background:#0a1727ee;border-radius:5px}\n.card:hover .tools,.card:focus-within .tools{display:flex}\n.tools button{padding:2px 5px;font-size:15px;min-width:22px}\n.name{width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;background:#192937;padding:4px 6px;font-size:11px;color:#c1d3de;border-radius:0;min-height:25px}\n.name:hover{background:#2e4758}\n.audioRow{display:flex;justify-content:space-between;align-items:center;gap:4px;height:27px}\n.audioRow span{color:#9bbacf;font-size:12px}\n.audioRow select{max-width:65%;padding:2px 4px;font-size:12px;background:#182935}\n.copy{display:flex;flex-direction:column;min-height:114px;flex:1;border-radius:7px;background:#1b2936;border:1px solid #314454;overflow:hidden}\n.copy:focus-within{border-color:#278cb0}\n.caption{padding:7px 11px 3px;color:#93b3c7}\n.caption strong{color:#cfdeeb;font-size:13px}\n.editor{font:14px/1.74 \"Microsoft YaHei UI\",\"Microsoft YaHei\",sans-serif;min-height:62px;flex:1;overflow:auto;padding:8px 12px 12px;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text;user-select:text;-webkit-user-select:text;color:#ebf0f4;caret-color:#53d8ff}\n.editor:empty:before{content:attr(data-hint);color:#7892a5;pointer-events:none;white-space:pre-line}\n.editor:focus{outline:none}\n.chip{display:inline-flex;vertical-align:middle;align-items:center;gap:4px;font-size:12px;line-height:20px;padding:1px 5px;border-radius:5px;border:1px solid #357497;background:#16425d;color:#95e4ff;cursor:pointer}\n.chip img,.chip video{height:20px;width:26px;object-fit:cover;border-radius:3px}\n.missing,.warn{color:#ffbf88}\n.footer{min-height:28px;gap:5px}.footer span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.link{color:#9cd8ed}\ndialog{z-index:10000;border:1px solid #435968;border-radius:13px;background:#13202d;color:#e0eaf0;width:min(690px,90vw);max-height:90vh;padding:18px;overflow:auto;box-shadow:0 14px 70px #000a}\ndialog::backdrop{background:#05090ebd}\ndialog h3{margin:0;font-size:16px}dialog .head{margin-bottom:14px;justify-content:space-between}dialog .head strong{max-width:90%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}\ndialog .buttons{justify-content:flex-end;flex-wrap:wrap;margin-top:14px}dialog .buttons button{padding:7px 14px}\ndialog .box{border:1px solid #324956;border-radius:8px;background:#0e1822;padding:10px;margin-top:12px}\ndialog .choice{display:grid;grid-template-columns:112px minmax(0,1fr);row-gap:9px;align-items:center;margin:10px 0}\ndialog .choice span{color:#a7bfd0}\ndialog .preview{background:#080e14;display:block;max-width:100%;max-height:39vh;margin:0 auto;border-radius:6px}\ndialog audio{width:100%}\ndialog .strip{margin:14px 0 5px;display:block;width:100%;height:115px;background:#0c151e;border-radius:6px;touch-action:none;cursor:crosshair;outline:none}\ndialog .marks{display:flex;justify-content:space-between;color:#8fa7bd;font-size:12px}\ndialog .times{margin:10px 0;display:flex;flex-wrap:wrap;align-items:center;gap:8px}\ndialog .times input{width:100px;font-variant-numeric:tabular-nums}dialog button.btn{border:1px solid #375266;background:#203546}dialog button.btn:hover{background:#30516a}\ndialog .danger:hover{background:#712d39}\ndialog .msg{min-height:18px}\n@media (pointer:coarse){.tools{display:flex}}\n.miniWave{width:91%;height:40px;pointer-events:none}\n";
+
+const AUTO="智能识别";
+const icons={
+    image:'<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m4 17 5-4 3 2 4-5 5 6"/>',
+    audio:'<path d="M9 18V5l11-2v13M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2.4"/><ellipse cx="17" cy="16" rx="3" ry="2.4"/>',
+    add:'<path d="M12 16V3M7 8l5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/>'
+};
+function glyph(name){
+ const el=elem('span','icon');
+ el.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round">'+icons[name]+'</svg>';
+ return el;
+}
+const seconds=n=>Number(n).toFixed(2);
+const tagRE=/\bref_([0-9]+)(?![\da-z_])/gi;
+const clipText=clip=>clip?seconds(clip[0])+'–'+seconds(clip[1])+'s':'';
+function selectList(opts,value,fn,label){
+ const el=elem('select');el.title=label;el.setAttribute('aria-label',label);
+ for(const [k,v] of opts)el.add(new Option(v,k));
+ el.value=value;el.onchange=()=>fn(el.value);return el;
+}
 function mount(node){
- if (panels.has(node) || !node.addDOMWidget || !["mode","track","assets"].every(k=>widgets(node,k))) return;
- // Preserve the three original serialized widgets. No additional saved value for the DOM panel.
- for (const k of ["mode","track","assets"]){
-    const w=widgets(node,k);
-    w.type="hidden";
-    w.computeSize=()=>[0,-4];
-    if(w.inputEl)w.inputEl.style.display="none";
+ if(panels.has(node)||!node.addDOMWidget||!['mode','track','assets','prompt'].every(k=>widgets(node,k)))return;
+ for(const k of ['mode','track','assets','prompt','text_encoder','vae','audio_decoder']){
+  const w=widgets(node,k);if(!w)continue;
+  w.type='hidden';w.computeSize=()=>[0,-4];
+  if(w.inputEl)w.inputEl.style.display='none';
  }
- const host=elem("div","dapao-tela-media");
- const root=host.attachShadow({mode:"open"});
- root.append(elem("style","",css));
- const widget=node.addDOMWidget("tela_media_panel","dapaoTelaMedia",host,{
-    serialize:false,hideOnZoom:false,getMinHeight:()=>PANEL_HEIGHT,getHeight:()=>PANEL_HEIGHT,
-    getMaxHeight:()=>PANEL_HEIGHT,surfaces:{canvas:"shown",vueNode:"shown",panel:"never"}
- });
- widget.serialize=false;
- widget.computeSize=w=>[w,PANEL_HEIGHT];
- const area=elem("main");root.append(area);
- let last="",ticket=0,notice="",warn="",busy=false,disposed=false;
- const durations=new Map();
- const isFirst=()=>[1,3].includes(MODE.indexOf(read(node,"mode")));
- const isRef=()=>[2,3].includes(MODE.indexOf(read(node,"mode")));
- function data(){
-    const raw=String(read(node,"assets")||"").trim();const a=JSON.parse(raw||"{}");
-    if(!a || typeof a!=="object"||Array.isArray(a)||(a.version??1)!==1||(a.items!==undefined&&!Array.isArray(a.items)))throw Error("素材记录格式不兼容。请重新载入画布。");
-    return {version:1,first:"",guide:"",items:[],...a};
+ const host=elem('div','dapao-tela-media'),root=host.attachShadow({mode:'open'});
+ root.append(elem('style','',css));
+ const widget=node.addDOMWidget('tela_media_panel','dapaoTelaMedia',host,{serialize:false,hideOnZoom:false,
+  getHeight:()=>PANEL_HEIGHT,getMinHeight:()=>PANEL_HEIGHT,getMaxHeight:()=>PANEL_HEIGHT,
+  surfaces:{canvas:'shown',vueNode:'shown',panel:'never'}});
+ widget.serialize=false;widget.computeSize=w=>[w,PANEL_HEIGHT];
+ const area=elem('main'),top=elem('div','top'),tabs=elem('nav'),depot=elem('section','depot'),
+ copy=elem('section','copy'),caption=elem('div','caption'),editor=elem('div','editor'),footer=elem('footer','footer'),
+ status=elem('span'),count=elem('span');
+ root.append(area);area.append(top,tabs,depot,copy,footer);
+ caption.append(elem('strong','','提示词'),count);copy.append(caption,editor);
+ editor.contentEditable="true";editor.spellcheck=false;editor.tabIndex=0;editor.setAttribute('role','textbox');
+ editor.setAttribute('aria-label','提示词');editor.setAttribute('aria-multiline','true');
+ editor.dataset.hint='描述主体、动作、镜头和声音…\n点击参考素材，在光标处插入编号。';
+ let key='',pending=false,disposed=false,focusTarget=null,caret=null,ime=false,dialog=null,notice='',bad=false;
+ const val=k=>read(node,k),set=(k,v)=>write(node,k,v),linked=k=>node.inputs?.some(p=>p.name===k&&p.link!=null);
+ function get(){
+  const data=JSON.parse(val('assets')||'{}');
+  if(!data||typeof data!=='object'||Array.isArray(data)||data.version&&data.version!==1||data.items&&!Array.isArray(data.items))throw Error("素材清单无法读取，原内容已保留。");
+  const a={version:1,first:'',guide:'',items:[],...data};
+  a.page=a.page||([MODE[2],MODE[3]].includes(val('mode'))||a.items.length&&val('mode')===AUTO?'refs':'basic');
+  return a;
  }
- function change(fn,msg=""){
-    if(busy)return;
-    node.graph?.beforeChange?.(node);
-    try{notice=msg;warn="";fn();node.graph?.change?.();}
-    catch(e){warn=e.message;}
-    finally{node.graph?.afterChange?.(node);node.setDirtyCanvas(true,true);render();}
+ const active=a=>a.items.filter(r=>r.enabled!==false);
+ function plan(a){
+  const m=val('mode'),auto=m===AUTO;
+  const first=auto?!!a.first||linked('first_override'):[MODE[1],MODE[3]].includes(m);
+  const refs=auto?active(a).length>0||linked('extra_refs'):[MODE[2],MODE[3]].includes(m);
+  return {first,refs,auto,mode:MODE[Number(first)+2*Number(refs)],items:refs?active(a):[]};
  }
- function update(fn,msg=""){
-    change(()=>{const a=data();fn(a);write(node,"assets",JSON.stringify(a));},msg);
+ function signal(text,err=false){notice=text;bad=err;status.textContent=text;status.title=text;status.className=err?'warn':'';}
+ function check(){
+  const a=get(),p=plan(a),text=val('prompt')||'';
+  count.textContent=Array.from(text).length+' 字';
+  const code=['T2V','I2V','R2V','I2V + R2V'][MODE.indexOf(p.mode)];
+  const guide=val('track')!==TRACK[0],n=p.items.length;
+  const title=elem('b','',code+' · '+p.mode);
+  title.title=p.auto?'跟随首帧和启用的参考自动切换':'手动指定，可在设置中恢复智能识别';
+  const f=Number(val('fps')),requested=Math.ceil(f*Number(val('seconds'))-1e-6),baseLen=1+Number(f===25);
+  const frames=baseLen+4*Math.ceil((requested-baseLen)/4);
+  const meta=elem('span','',val('width')+'×'+val('height')+' · '+seconds(frames/f)+'s');
+  meta.title='预计原生输出 '+frames+' 帧';
+  top.replaceChildren(title,meta);
+  let info=guide?val('track'):p.items.some(m=>m.kind==='audio'||m.kind==='video'&&m.sound&&m.sound!=='mute')?'参考声音':'生成声音';
+  if(!p.auto)info='手动 · '+info;
+  if(n)info+=' · '+n+' 份参考';
+  if(linked('extra_refs')&&p.refs)info+=' · 外接参考';
+  let warning='';
+  if(p.first&&!a.first&&!linked('first_override'))warning='缺少首帧';
+  if(p.refs&&!n&&!linked('extra_refs'))warning='请添加参考素材';
+  if(guide&&!a.guide&&!linked('guide_override'))warning='请添加引导音轨';
+  if(!linked('extra_refs'))for(const m of text.matchAll(tagRE))if(+m[1]>n||+m[1]===0)warning=m[0]+' 没有对应的素材';
+  for(const type of TYPES)if(p.items.filter(x=>x.kind===type).length>LIMIT[type])warning=NAME[type]+'超过上限 '+LIMIT[type];
+  const msg=warning||notice||info;
+  status.textContent=msg;status.title=msg;status.className=warning||bad?'warn':'';
  }
- function preview(file,kind){
-    const pop=elem("dialog"),head=elem("div","spread");
-    const im=elem(kind==="image"?"img":kind);
-    head.append(elem("strong","",base(file)),button("关闭",()=>pop.close()));
-    im.src=view(file);if(kind!=="image"){im.controls=true;im.preload="metadata";}
-    im.onerror=()=>{head.firstChild.textContent="素材无法预览，请检查 input 文件或重新上传。";};
-    pop.append(head,im);root.append(pop);
-    pop.onclose=()=>{im.pause?.();im.removeAttribute("src");pop.remove();};pop.showModal();
+ function signature(){return JSON.stringify(['mode','track','assets','width','height','seconds','fps','text_encoder','vae','audio_decoder'].map(val).concat(node.inputs?.map(i=>i.link)));}
+ function mutate(fn,msg=''){
+  if(pending||disposed)return;
+  node.graph?.beforeChange?.(node);
+  try{
+   notice=msg;bad=false;fn();
+   node.graph?.change?.();node.setDirtyCanvas(true,true);render();
+  }catch(e){signal(e.message,true);}
+  finally{node.graph?.afterChange?.(node);}
  }
- function cover(file,kind,active){
-    const b=button(file?(kind==="audio"?"▶ 试听":"预览"):"＋",()=>file&&preview(file,kind),"cover","预览 "+base(file));
-    if(!file){b.disabled=true;return b;}
-    if(!active){b.textContent="预览";return b;}
-    const media=elem(kind==="image"?"img":kind);
-    if(kind!=="image"){
-       media.preload="metadata";media.muted=true;
-       media.onloadedmetadata=()=>{if(!disposed&&media.isConnected&&Number.isFinite(media.duration)){durations.set(file,media.duration);summary();}};
-    }
-    media.onerror=()=>{b.textContent="检查文件";b.classList.add("warn");};
-    media.src=view(file);
-    if(kind!=="audio")b.textContent="";else media.hidden=true;
-    b.append(media);
-    return b;
- }
- function slot(label,k,type,active,desc){
-    const a=data(), file=a[k],section=elem("section","group"+(active?" used":"")),top=elem("div","spread");
-    top.append(elem("strong","",label),elem("small",active?"link":"",active?"本次启用":"本次停用"));
-    const row=elem("div","slot"),detail=elem("div","file");
-    const mediaType=type==="image"?"image":(videoPattern.test(file)?"video":"audio");
-    const pick=()=>choose(k,type);
-    detail.append(elem("b","",base(file)||"点击上传或拖到这里"),elem("span","",desc));
-    const pic=cover(file,mediaType,active);
-    if(!file){pic.disabled=false;pic.onclick=pick;}
-    row.append(pic,detail,button(file?"替换":"上传",pick));
-    if(file)row.append(button("×",()=>update(a=>a[k]=""),"","从工作流移除，不删除文件"));
-    section.append(top,row);droppable(section,k,type);return section;
- }
- function choose(action,kind,idx){
-   const input=elem("input");input.type="file";
-   input.multiple=action==="add";
-   input.accept=kind?ACCEPT[kind]+(action==="guide"?",video/*":""):Object.values(ACCEPT).join(",");
-   input.onchange=()=>upload([...input.files],action,kind,idx);
-   input.click();
- }
- function droppable(el,action,kind){
-    for(const type of ["dragenter","dragover","dragleave","drop"])el.addEventListener(type,e=>{
-       e.preventDefault();e.stopPropagation();
-       el.classList.toggle("over",type==="dragover"||type==="dragenter");
-       if(type==="drop")upload([...e.dataTransfer.files],action,kind);
+ function modify(fn,msg='',retag=true){
+  mutate(()=>{
+   const a=get(),before=plan(a).items,old=val('prompt')||'';
+   fn(a);
+   if(retag&&before.length){
+    const after=plan(a).items;
+    const updated=old.replace(tagRE,(s,i)=>{
+     const prev=before[+i-1];if(!prev)return s;
+     const k=after.indexOf(prev);
+     if(k<0){notice='已移除失效的 '+s+' 标签，请核对提示词。';return '';}
+     return 'ref_'+(k+1);
     });
- }
- async function upload(files,action,kind,idx){
-   if(!files.length||busy)return;
-   if(action!=="add"&&files.length!==1){warn="这个位置只放一个文件。";render();return;}
-   busy=true;notice="";warn="";const added=[],previous=read(node,"assets");
-   area.inert=true;
-   try{
-    for(const [i,file] of files.entries()){
-      const t=cat(file);
-      if(!t||kind&&t!==kind&&!(action==="guide"&&t==="video")){warn+="文件类型不匹配 "+file.name+"  ";continue;}
-      if(action==="add" && [...data().items,...added].filter(m=>m.kind===t&&m.enabled!==false).length>=LIMIT[t]){
-        warn+=NAME[t]+"已达到启用上限。";continue;
-      }
-      const status=area.querySelector(".notice");if(status)status.textContent="正在上传 "+(i+1)+"/"+files.length+"  "+file.name;
-      const fd=new FormData();fd.append("image",file,file.name);fd.append("subfolder","magi2_uploads");fd.append("type","input");
-      const res=await api.fetchApi("/upload/image",{method:"POST",body:fd});
-      if(!res.ok)throw Error(file.name+" 上传失败（"+res.status+"），请检查格式、大小或连接。");
-      const info=await res.json();
-      const path=((info.subfolder?info.subfolder+"/":"")+info.name).replace(/\\/g,"/");
-      if(!info.name)throw Error("上传未返回文件名。");
-      added.push({kind:t,file:path,enabled:true,sound:"mute"});
-    }
-   }catch(e){warn+=e.message;}
-   finally{
-     busy=false;area.inert=false;
-     if(disposed)return;
-     if(previous!==read(node,"assets")){warn="素材列表在上传过程中发生变化，请重新选择。";render();return;}
-     const errors=warn;
-     if(added.length)update(a=>{
-       if(action==="add")a.items.push(...added);
-       else if(action==="replace")a.items[idx].file=added[0].file;
-       else if(action==="dub"){a.items[idx].dub=added[0].file;a.items[idx].sound="replace";}
-       else a[action]=added[0].file;
-
-       if(action==="add"&&!isRef())write(node,"mode",isFirst()?MODE[3]:MODE[2]);
-       if(action==="first"&&!isFirst())write(node,"mode",isRef()?MODE[3]:MODE[1]);
-       if(action==="guide"&&read(node,"track")===TRACK[0])write(node,"track",TRACK[1]);
-     },"已加入 "+added.length+" 份素材。可在生成前关闭不使用的项目。");
-     if(errors)warn=errors;
-     if(!added.length)render();else summary();
+    if(updated!==old)set('prompt',updated);
    }
+   set('assets',JSON.stringify(a));
+  },msg);
  }
- function nav(list,key){
-    const el=elem("nav");el.setAttribute("aria-label",key==="mode"?"生成模式":"声音方式");
-    for(const value of list){
-     const b=button(value,()=>change(()=>write(node,key,value)),read(node,key)===value?"on":"");
-     b.setAttribute("aria-pressed",String(read(node,key)===value));el.append(b);
-    }
-    return el;
+ function page(next){
+  const a=get();if(a.page===next)return;
+  mutate(()=>{
+   const alt=a.other;delete a.other;
+   const snap={...a,prompt:val('prompt'),mode:val('mode'),track:val('track')};
+   const state=alt?.page===next?{...alt}:{version:1,page:next,items:[],first:'',guide:'',prompt:val('prompt')||'',mode:AUTO,track:TRACK[0]};
+   set('prompt',state.prompt||'');set('mode',state.mode||AUTO);set('track',state.track||TRACK[0]);
+   delete state.prompt;delete state.mode;delete state.track;
+   set('assets',JSON.stringify({...state,other:snap}));caret=null;
+  });
  }
- async function copyTag(tag){
-    try{await navigator.clipboard.writeText(tag);notice="已复制 "+tag+"，可粘贴到提示词中。";}
-    catch{notice="素材编号 "+tag+"，请将该编号写入提示词。";}
-    summary();
+ function selection(){
+  const s=root.getSelection?.()||window.getSelection();
+  if(!s?.rangeCount)return null;
+  const r=s.getRangeAt(0);return editor.contains(r.commonAncestorContainer)?r:null;
  }
- function item(row,i,nums,global){
-    const active=isRef()&&row.enabled!==false;
-    const cell=elem("div","item"+(active?" active":""));
-    const on=elem("input");on.type="checkbox";on.checked=row.enabled!==false;on.title="启用 "+base(row.file);
-    on.onchange=()=>update(a=>{a.items[i].enabled=on.checked;});
-    const name=elem("div","file"),tags=elem("div","row");
-    if(active){
-      const kind=PREFIX[row.kind]+nums[row.kind],tag="ref_"+global;
-      tags.append(button(tag,()=>copyTag(tag),"tag","复制全局编号"),button(kind,()=>copyTag(kind),"tag","复制分类编号"));
-    }else tags.append(elem("small","tag off",NAME[row.kind]+" · "+(isRef()?"未勾选":"参考未启用")));
-    const line=elem("span","",base(row.file));line.title=row.file;
-    name.append(tags,line);
-    const ops=elem("div","actions");
-    if(row.kind==="video"){
-      const menu=elem("select");menu.title="此视频的参考声音";
-      for(const [k,label] of [["mute","静音"],["original","视频原声"],["replace","替换配音"]])menu.add(new Option(label,k));
-      menu.value=row.sound||"mute";menu.onchange=()=>update(a=>{a.items[i].sound=menu.value;});
-      ops.append(menu);
-      if(menu.value==="replace"){
-        const dub=button(row.dub?"换配音":"选配音",()=>choose("dub","audio",i),row.dub?"":"warn",row.dub||"上传配音");ops.append(dub);
-        if(row.dub){
-          const dubRow=elem("div","row");
-          dubRow.append(button("▶ "+base(row.dub).slice(0,12),()=>preview(row.dub,"audio"),"tag",row.dub),
-             button("×",()=>update(a=>{delete a.items[i].dub;a.items[i].sound="mute";}),"","移除配音并静音"));
-          name.append(dubRow);
-        }
+ function remember(){const r=selection();if(r)caret=r.cloneRange();}
+ function textOf(n){
+  if(n.nodeType===3)return n.data;
+  if(n.nodeName==='BR')return '\n';
+  if(n.dataset?.tag)return n.dataset.tag;
+  let t='';
+  for(const child of n.childNodes){
+   if(child.nodeName==='DIV'&&t&&!t.endsWith('\n'))t+='\n';
+   t+=textOf(child);
+  }
+  return t;
+ }
+ function sync(){
+  if(ime||linked('prompt'))return;
+  const value=textOf(editor);
+  if(value!==val('prompt')){set('prompt',value);node.graph?.change?.();node.setDirtyCanvas(true,true);}
+  remember();check();
+ }
+ function paintPrompt(a){
+  caret=null;editor.replaceChildren();
+  editor.contentEditable=linked('prompt')?'false':'true';
+  if(linked('prompt')){editor.textContent='已连接外部提示词';return;}
+  const txt=String(val('prompt')||''),items=plan(a).items;
+  let pos=0;
+  for(const m of txt.matchAll(tagRE)){
+   if(m.index>pos)editor.append(txt.slice(pos,m.index));
+   const el=chip(m[0],items[+m[1]-1]);editor.append(el);pos=m.index+m[0].length;
+  }
+  if(pos<txt.length)editor.append(txt.slice(pos));
+ }
+ function chip(tag,rec){
+  const el=elem('span','chip'+(rec?'':' missing'));
+  el.contentEditable='false';el.dataset.tag=tag;
+  if(rec){
+   if(rec.kind!=='audio'){
+    const pic=elem(rec.kind==='image'?'img':'video');pic.src=view(rec.file);pic.muted=true;pic.preload='metadata';el.append(pic);
+   }else el.append('♫ ');
+   el.title=base(rec.file);el.onclick=()=>inspect(rec.file,rec.kind,rec.clip);
+  }
+  el.append(tag);return el;
+ }
+ function insert(tag,rec){
+  if(linked('prompt'))return signal('提示词已外接',true);
+  const range=caret&&editor.contains(caret.commonAncestorContainer)?caret:null;
+  editor.focus();
+  const r=range||document.createRange();
+  if(!range){r.selectNodeContents(editor);r.collapse(false);}
+  r.deleteContents();
+  const frag=document.createDocumentFragment();
+  if(rec)frag.append(chip(tag,rec),document.createTextNode(' '));
+  else frag.append(document.createTextNode(tag));
+  const tail=frag.lastChild;r.insertNode(frag);r.setStartAfter(tail);r.collapse(true);
+  const s=root.getSelection?.()||window.getSelection();s.removeAllRanges();s.addRange(r);caret=r.cloneRange();sync();
+ }
+ editor.oninput=sync;editor.onkeyup=remember;editor.onpointerup=remember;editor.onblur=remember;
+ editor.oncompositionstart=()=>ime=true;editor.oncompositionend=()=>{ime=false;sync();};
+ editor.onkeydown=e=>{if(!e.isComposing&&!ime&&e.key==='Enter'){e.preventDefault();remember();insert('\n');}};
+ editor.addEventListener('paste',e=>{if(e.clipboardData.files.length)return;e.preventDefault();e.stopPropagation();remember();insert(e.clipboardData.getData('text/plain'));});
+
+
+ function pick(action,kind,index){
+  const input=elem('input');input.type='file';input.multiple=action==='add';
+  input.accept=kind?ACCEPT[kind]+(action==='guide'?',video/*':''):Object.values(ACCEPT).join(',');
+  input.onchange=()=>upload([...input.files],action,kind,index);input.click();
+ }
+ function drag(target,action='add',kind,index){
+  for(const name of ['dragenter','dragover','dragleave','drop'])target.addEventListener(name,e=>{
+   if(!Array.from(e.dataTransfer?.types||[]).includes('Files'))return;
+   e.preventDefault();e.stopPropagation();target.classList.toggle('over',name==='dragenter'||name==='dragover');
+   if(name==='drop')upload([...e.dataTransfer.files],action,kind,index);
+  });
+ }
+ drag(depot);drag(editor);
+ function paste(e){
+  const files=[...e.clipboardData?.files||[]];if(!files.length)return;
+  e.stopPropagation();e.preventDefault();
+  const to=e.composedPath().find(v=>v?.dataset?.upload);
+  upload(files,to?.dataset.upload||'add',to?.dataset.kind||null);
+ }
+ host.addEventListener('paste',paste,true);
+ const pasteHover=e=>{
+   if(!host.isConnected||!host.matches(':hover')||dialog||!e.clipboardData?.files.length)return;
+   if(!e.composedPath().includes(host)&&/TEXTAREA|INPUT/.test(e.target?.nodeName))return;
+   const hovered=root.querySelector('[data-upload]:hover');
+   e.preventDefault();e.stopImmediatePropagation();
+   upload([...e.clipboardData.files],hovered?.dataset.upload||'add',hovered?.dataset.kind||null);
+ };
+ document.addEventListener('paste',pasteHover,true);
+ async function upload(files,action='add',kind=null,index){
+  if(!files.length||pending)return;
+  if(files.length>1&&['first','sound'].includes(action)){action='add';kind=null;}
+  if(action!=='add'&&files.length!==1){signal('替换时请选择一个文件',true);return;}
+  const incoming=files.map(f=>cat(f));
+  if(action==='first'&&incoming[0]!=='image'){action='add';kind=null;}
+  if(action==='sound'&&incoming[0]!=='audio'){action='add';kind=null;}
+  const a=get(),before=val('assets'),added=[],counts={image:0,video:0,audio:0};
+  for(const r of active(a))counts[r.kind]++;
+  const errors=[];
+  pending=true;area.inert=true;
+  try{
+   for(const [i,file] of files.entries()){
+    const type=incoming[i];
+    if(!type||kind&&kind!==type&&!(action==='guide'&&type==='video')){errors.push('不支持 '+file.name);continue;}
+    if(action==='add'&&counts[type]>=LIMIT[type]){errors.push(NAME[type]+'达到上限');continue;}
+    signal('正在上传 '+(i+1)+' / '+files.length+'   '+file.name);
+    const fd=new FormData();
+    fd.append('image',file,file.name);fd.append('subfolder','magi2_uploads');fd.append('type','input');
+    const r=await api.fetchApi('/upload/image',{method:'POST',body:fd});
+    if(!r.ok)throw Error('上传失败 '+r.status+'，请检查文件格式和大小');
+    const info=await r.json();
+    if(!info.name)throw Error('上传完成但未返回文件名');
+    const path=((info.subfolder?info.subfolder+'/':'')+info.name).replace(/\\/g,'/');
+    added.push({kind:type,file:path,enabled:true,...(type==='video'?{sound:'original'}:{})});counts[type]++;
+   }
+  }catch(e){errors.push(e.message);}
+  finally{pending=false;area.inert=false;}
+  if(disposed)return;
+  if(before!==val('assets'))return signal('上传时素材已改变，请重试',true);
+  if(added.length)modify(a=>{
+   const one=added[0];
+   if(action==='replace'){const m=a.items[index];m.file=one.file;delete m.clip;}
+   else if(action==='dub'){const m=a.items[index];m.dub=one.file;m.sound='replace';delete m.dubClip;}
+   else if(action==='guide'){a.guide=one.file;delete a.guideClip;if(val('track')===TRACK[0])set('track',TRACK[1]);}
+   else if(action==='first')a.first=one.file;
+   else{
+    if(a.page==='basic'&&added.length===1&&one.kind==='image'&&!a.first)a.first=one.file;
+    else{
+     const singleAudio=added.length===1&&one.kind==='audio'&&!a.items.length&&!a.guide;
+     if(!singleAudio&&a.page==='basic'){
+      a.page='refs';
+      if(a.other?.page==='refs'){
+       // Keep the previous reference draft accessible by switching back.
+       const previous={...a.other};delete a.other;
+       const draft={...a,page:'basic',mode:val('mode'),track:val('track'),prompt:val('prompt')};
+       Object.assign(a,{version:1,items:[],first:'',guide:''},previous,{other:draft});
+       set('prompt',previous.prompt||'');set('track',previous.track||TRACK[0]);
+       delete a.prompt;delete a.mode;delete a.track;
       }
+     }
+     a.items.push(...added);
     }
-    const move=delta=>update(a=>{const j=i+delta;if(j<0||j>=a.items.length)return;[a.items[i],a.items[j]]=[a.items[j],a.items[i]];},"顺序已调整，提示词中的参考编号请一并核对。");
-    const up=button("↑",()=>move(-1),"","向上移动"),dn=button("↓",()=>move(1),"","向下移动");
-    up.disabled=!i;dn.disabled=i===data().items.length-1;
-    ops.append(button("换",()=>choose("replace",row.kind,i),"","替换文件"),up,dn,button("×",()=>update(a=>a.items.splice(i,1)),"","移除此项，保留磁盘原件"));
-    cell.append(on,cover(row.file,row.kind,active),name,ops);return cell;
+   }
+   if(action!=='replace'&&action!=='dub')set('mode',AUTO);
+  },'',false);
+  if(errors.length)signal(errors.join('，'),true);
+ }
+ function blank(label,desc,action,kind,style=''){
+  const b=elem('button','drop '+style);b.type='button';b.dataset.upload=action;b.dataset.kind=kind||'';
+  const row=elem('span','row');row.append(glyph(kind||'add'),elem('b','',label));b.append(row);
+  if(desc)b.append(elem('small','',desc));
+  b.title='点击上传，或把素材拖到这里';b.onclick=()=>pick(action,kind);
+  drag(b,action,kind);return b;
+ }
+ function dropItem(r,a){
+  if(r.role==='first')delete a.first;
+  else if(r.role==='guide'){delete a.guide;delete a.guideClip;set('track',TRACK[0]);}
+  else a.items.splice(r.i,1);
+ }
+ function role(rec,newRole){
+  modify(a=>{
+   const r=rec.role?{file:rec.file,kind:rec.kind,clip:rec.clip,enabled:true}:a.items[rec.i];
+   dropItem(rec,a);
+   if(newRole==='first'){
+    if(a.first)a.items.unshift({file:a.first,kind:'image',enabled:true});
+    a.first=r.file;
+   }else if(newRole==='ref'){
+    if(rec.role==='first')a.page='refs';
+    a.items.push(r);
+   }else{
+    if(a.guide)a.items.push({kind:'audio',file:a.guide,clip:a.guideClip,enabled:true});
+    a.guide=r.file;a.guideClip=r.clip;set('track',newRole);
+   }
+   set('mode',AUTO);
+  });
+ }
+ function remove(rec){
+  modify(a=>{dropItem(rec,a);set('mode',AUTO);});
+ }
+ function tile(rec,label,idx,disabled=false){
+  const card=elem('div','card'+(disabled?' disabled':'')),tools=elem('div','tools');
+  const audio=rec.kind==='audio',visual=rec.kind==='video',first=rec.role==='first';
+  const trim=(dub=false)=>inspect(dub?rec.dub:rec.file,dub?'audio':rec.kind,dub?rec.dubClip:rec.clip,clip=>{
+   modify(a=>{
+    if(rec.role==='guide')a.guideClip=clip;
+    else a.items[rec.i][dub?'dubClip':'clip']=clip;
+   });
+  },!dub&&!rec.role);
+  const options=()=>configure(rec);
+  const click=()=>{
+   if(disabled)return options();
+   if(idx)return insert('ref_'+idx,rec);
+   return first?inspect(rec.file,'image'):trim();
+  };
+  const media=button('',click,'media',idx?'插入 ref_'+idx+' · '+base(rec.file):base(rec.file));
+  const len=elem('span','duration',clipText(rec.clip));len.hidden=!rec.clip;
+  if(!disabled){
+   const thumb=elem(audio?'audio':visual?'video':'img');
+   if(visual||audio){
+    thumb.preload='metadata';thumb.muted=true;
+    thumb.onloadedmetadata=()=>{
+     if(Number.isFinite(thumb.duration)&&!rec.clip){len.textContent=seconds(thumb.duration)+'s';len.hidden=false;}
+     if(visual&&rec.clip)thumb.currentTime=rec.clip[0];
+    };
+   }
+   if(audio){
+    const mini=elem('canvas','miniWave');mini.width=260;mini.height=86;media.append(mini);
+    const g=mini.getContext('2d');
+    g.fillStyle='#53cbe9';g.font='42px sans-serif';g.textAlign='center';g.fillText('♫',130,59);
+    thumb.addEventListener('loadedmetadata',async()=>{
+     if(!mini.isConnected||thumb.duration>120||!Number.isFinite(thumb.duration))return;
+     try{
+      const r=await fetch(view(rec.file));
+      if(!r.ok||!Number(r.headers.get('content-length'))||Number(r.headers.get('content-length'))>12000000)return;
+      const context=new OfflineAudioContext(1,1,8000),audioData=await context.decodeAudioData(await r.arrayBuffer());
+      if(!mini.isConnected)return;
+      const samples=audioData.getChannelData(0),from=Math.floor((rec.clip?.[0]||0)*8000),to=Math.min(samples.length,Math.ceil((rec.clip?.[1]||thumb.duration)*8000));
+      const bars=Array.from({length:65},(_,i)=>{
+       const start=Math.floor(from+(to-from)*i/65),end=Math.floor(from+(to-from)*(i+1)/65);
+       let peak=0;for(let j=start;j<end;j++)peak=Math.max(peak,Math.abs(samples[j]));return peak;
+      }),peak=Math.max(.00001,...bars);
+      g.clearRect(0,0,260,86);
+      bars.forEach((v,i)=>{const h=2+38*Math.sqrt(v/peak);g.fillRect(i*4,43-h,2,h*2);});
+     }catch{}
+    });
+   }
+   thumb.onerror=()=>{len.hidden=false;len.textContent='预览不可用';};
+   thumb.src=view(rec.file);media.append(thumb);
+  }else media.append(elem('small','','已停用'));
+  media.append(elem('span','badge cyan',label),len);
+  if(visual)tools.append(button(rec.sound==='mute'?'静':'声',()=>modify(a=>{const m=a.items[rec.i];m.sound=m.sound==='mute'?'original':'mute';}),'',rec.sound==='mute'?'启用视频原声':'静音视频'));
+  if(!first)tools.append(button(rec.kind==='image'?'◉':'✂',()=>rec.kind==='image'?inspect(rec.file,'image'):trim(),'',rec.kind==='image'?'预览':'截取与预览'));
+  tools.append(button('×',()=>remove(rec),'','从本页移除，不删除源文件'));
+  const title=rec.kind==='video'?({mute:'静音',replace:'配音',original:'原声'}[rec.sound]||'静音')+' · ':'';
+  const name=button(title+base(rec.file),options,'name','素材设置 · '+base(rec.file));
+  card.append(media,tools,name);
+  if(rec.kind==='audio'){
+   const row=elem('div','audioRow');
+   const menu=selectList([['ref','声音参考'],[TRACK[1],'锁定整轨'],[TRACK[2],'前段续声']],rec.role==='guide'?val('track'):'ref',s=>role(rec,s),'声音用途');
+   menu.style.maxWidth='100%';menu.style.width='100%';row.append(menu);card.append(row);
+  }
+  drag(card,rec.role||'replace',rec.kind,rec.i);
+  return card;
+ }
+ function modal(title){
+  if(dialog)dialog.close();
+  const win=elem('dialog'),row=elem('div','row head');
+  row.append(elem('strong','',title),button('×',()=>win.close(),'','关闭'));win.append(row);
+  root.append(win);dialog=win;
+  win.addEventListener('close',()=>{if(dialog===win)dialog=null;win.querySelectorAll('audio,video').forEach(x=>{x.pause();x.removeAttribute('src');x.load();});win.remove();},{once:true});
+  for(const k of ['mousedown','keydown','keyup','wheel','pointerdown','click','dblclick','contextmenu'])win.addEventListener(k,e=>e.stopPropagation());
+  win.showModal();return win;
+ }
+ function configure(rec){
+  const w=modal('素材设置 · '+base(rec.file));
+  const command=(name,fn,cls='btn')=>button(name,()=>{w.close();fn();},cls);
+  const ops=elem('div','row buttons');ops.style.justifyContent='flex-start';
+  ops.append(command('替换文件',()=>pick(rec.role||'replace',rec.kind,rec.i)));
+  if(rec.kind==='image'){
+    ops.append(command(rec.role?'改作参考图':'设为首帧',()=>role(rec,rec.role?'ref':'first')));
+    ops.append(command('查看大图',()=>inspect(rec.file,'image')));
+  }else ops.append(command('截取与预览',()=>inspect(rec.file,rec.kind,rec.clip,clip=>modify(a=>{if(rec.role)a.guideClip=clip;else a.items[rec.i].clip=clip;}),!rec.role)));
+  if(rec.kind==='video'){
+   const r=elem('div','row box');r.append(elem('span','','参考声音'));
+   const menu=selectList([['mute','静音'],['original','视频原声'],['replace','替换配音']],rec.sound||'mute',v=>{
+    w.close();if(v==='replace'&&!rec.dub)pick('dub','audio',rec.i);else modify(a=>a.items[rec.i].sound=v);
+   },'视频声音');
+   r.append(menu,command('选择配音',()=>pick('dub','audio',rec.i)));
+   if(rec.dub)r.append(command('截取配音',()=>inspect(rec.dub,'audio',rec.dubClip,clip=>modify(a=>a.items[rec.i].dubClip=clip),false)));
+   w.append(r);
+  }
+  if(!rec.role){
+   const pos=rec.i,move=d=>modify(a=>{const m=a.items.splice(pos,1)[0];a.items.splice(pos+d,0,m);});
+   if(pos>0)ops.append(command('左移',()=>move(-1)));
+   if(pos+1<get().items.length)ops.append(command('右移',()=>move(1)));
+   ops.append(command(rec.enabled===false?'启用':'停用',()=>modify(a=>a.items[pos].enabled=rec.enabled===false)));
+  }
+  ops.append(command('移除',()=>remove(rec),'danger'));w.append(ops);
  }
 
 
- function statusKey(){
-    return JSON.stringify([read(node,"mode"),read(node,"track"),read(node,"assets")]);
+ function inspect(file,kind,span,apply,reference=true){
+  const w=modal((apply?'截取 · ':'预览 · ')+base(file));
+  const url=view(file),image=kind==='image',player=elem(image?'img':kind,'preview');w.append(player);
+  if(image){player.src=url;return;}
+  player.controls=true;player.preload='metadata';
+  if(!apply){player.src=url;return;}
+  const canvas=elem('canvas','strip');canvas.width=1200;canvas.height=200;
+  canvas.setAttribute('aria-label','移动左右端点截取，点击轨道定位');canvas.title='拖动端点选取范围，点击轨道定位';
+  const marks=elem('div','marks'),times=elem('div','times'),row=elem('div','row buttons'),err=elem('div','msg warn'),amount=elem('b','link');
+  const num=(name)=>{
+   const input=elem('input');input.type='number';input.min='0';input.step='0.01';input.setAttribute('aria-label',name);times.append(elem('span','',name),input);return input;
+  };
+  const start=num('开始'),end=num('结束');times.append(elem('span','','秒'),amount);
+  let dur=0,a=0,b=0,pickEnd='',looping=false,paint=null;
+  const min=reference?2:.05;
+  const frame=elem('canvas');frame.width=canvas.width;frame.height=canvas.height;
+  const ctx=canvas.getContext('2d'),gfx=frame.getContext('2d');
+  const draw=()=>{
+   if(!dur||!w.open)return;
+   const x=1200*a/dur,y=1200*b/dur;
+   ctx.clearRect(0,0,1200,200);ctx.drawImage(frame,0,0);
+   ctx.fillStyle='#05121bd9';ctx.fillRect(0,0,x,200);ctx.fillRect(y,0,1200-y,200);
+   ctx.fillStyle='#1ac1e91d';ctx.fillRect(x,0,y-x,200);ctx.strokeStyle='#55def8';ctx.lineWidth=4;ctx.strokeRect(x,2,y-x,196);
+   for(const z of [x,y]){
+    const i=Math.max(0,Math.min(1180,z-10));ctx.fillStyle='#35bfe9';ctx.fillRect(i,0,20,200);
+    ctx.fillStyle='#0d3143';ctx.fillRect(i+8,73,4,54);
+   }
+   ctx.fillStyle='#fff';ctx.fillRect(Math.round(player.currentTime/dur*1197),0,3,200);
+  };
+  function update(fields=true){
+   if(fields){start.value=a.toFixed(3);end.value=b.toFixed(3);}
+   amount.textContent='已选 '+seconds(b-a)+' 秒';
+   const ok=dur&&Number.isFinite(a)&&Number.isFinite(b)&&a>=0&&b<=dur+.001&&b-a>=min-1e-6&&b-a<=30.001;
+   err.textContent=ok?'':'请选取 '+min+' 至 30 秒的有效片段';
+   save.disabled=!ok;play.disabled=!ok;draw();
+  }
+  function halt(){looping=false;player.pause();cancelAnimationFrame(paint);play.textContent='试听 / 预览选段';}
+  function tick(){
+   if(!w.open)return;
+   if(looping&&player.currentTime>=b-.008){halt();player.currentTime=b;}
+   draw();if(!player.paused)paint=requestAnimationFrame(tick);
+  }
+  const play=button('试听 / 预览选段',async()=>{
+   if(!player.paused){halt();return;}
+   player.currentTime=a;looping=true;
+   try{await player.play();play.textContent='停止';}catch{err.textContent='当前文件无法在浏览器播放。';}
+  },'btn');
+  const save=button('应用选段',()=>{
+   if(save.disabled)return;
+   halt();w.close();apply(a===0&&b>=dur-.001?null:[+a.toFixed(3),+b.toFixed(3)]);
+  },'primary');
+  row.append(button('恢复整段',()=>{halt();a=0;b=dur;player.currentTime=0;update();},'btn'),play,button('取消',()=>w.close()),save);
+  w.append(canvas,marks,times,elem('small','','拖动蓝色端点或输入秒数。改动只用于本次素材，不会修改原文件。'),err,row);
+  play.disabled=save.disabled=true;
+  player.onplay=()=>{cancelAnimationFrame(paint);tick();};
+  player.onpause=()=>{play.textContent='试听 / 预览选段';looping=false;draw();};
+  player.onseeked=draw;
+  w.addEventListener('close',()=>cancelAnimationFrame(paint),{once:true});
+  function grab(e){
+   const box=canvas.getBoundingClientRect();return Math.max(0,Math.min(1,(e.clientX-box.left)/box.width))*dur;
+  }
+  function move(e){
+   if(!pickEnd)return;
+   const t=grab(e);
+   if(pickEnd==='a')a=Math.max(0,Math.min(t,b-min));
+   if(pickEnd==='b')b=Math.min(dur,Math.max(t,a+min));
+   player.currentTime=pickEnd==='b'?Math.max(a,b-.03):a;update();
+  }
+  canvas.onpointerdown=e=>{
+   if(!dur)return;e.preventDefault();halt();const t=grab(e);
+   const dist=Math.min(Math.abs(a-t),Math.abs(b-t));
+   if(dist*canvas.getBoundingClientRect().width/dur>22){player.currentTime=t;draw();return;}
+   pickEnd=Math.abs(t-a)<Math.abs(t-b)?'a':'b';canvas.setPointerCapture(e.pointerId);move(e);
+  };
+  canvas.onpointermove=move;
+  canvas.onpointerup=canvas.onpointercancel=()=>{pickEnd='';};
+  for(const input of [start,end])input.oninput=()=>{
+   halt();a=start.valueAsNumber;b=end.valueAsNumber;
+   if(!Number.isFinite(a)||!Number.isFinite(b)){save.disabled=play.disabled=true;return;}
+   player.currentTime=Math.max(0,Math.min(dur,input===start?a:b-.03));update(false);
+  };
+  async function wave(){
+   if(dur>3600)return;
+   const res=await fetch(url);
+   if(!res.ok||Number(res.headers.get('content-length'))>67108864)return;
+   const buf=await res.arrayBuffer();if(!w.open||buf.byteLength>67108864)return;
+   const context=new OfflineAudioContext(1,1,16000);
+   const decoded=await context.decodeAudioData(buf);if(!w.open)return;
+   const data=decoded.getChannelData(0),step=Math.max(1,Math.floor(data.length/400)),peaks=[];
+   let max=.001;
+   for(let i=0;i<400;i++){
+    let peak=0;
+    for(let j=i*step;j<Math.min((i+1)*step,data.length);j++)peak=Math.max(peak,Math.abs(data[j]));
+    peaks.push(peak);max=Math.max(max,peak);
+   }
+   gfx.fillStyle='#6bd2f2';peaks.forEach((p,i)=>{const h=1+92*Math.sqrt(p/max);gfx.fillRect(i*3,100-h,2,h*2);});draw();
+  }
+  async function strip(){
+   const v=elem('video');v.preload='auto';v.muted=true;v.src=url;
+   w.addEventListener('close',()=>{v.removeAttribute('src');v.load();},{once:true});
+   await new Promise((ok,fail)=>{v.onloadeddata=ok;v.onerror=fail;});
+   for(let i=0;i<9&&w.open;i++){
+    await new Promise((ok,fail)=>{v.onseeked=ok;v.onerror=fail;v.currentTime=(i+.5)*dur/9;});
+    if(!w.open)return;
+    const ww=v.videoWidth,hh=v.videoHeight,ratio=1200/9/200,sw=Math.min(ww,hh*ratio),sh=Math.min(hh,ww/ratio);
+    gfx.drawImage(v,(ww-sw)/2,(hh-sh)/2,sw,sh,i*1200/9,0,1200/9,200);draw();
+   }
+  }
+  player.onerror=()=>{if(w.open)err.textContent='浏览器无法解码此文件，请换用 MP4、WAV 或 MP3。';};
+  player.onloadedmetadata=()=>{
+   if(!Number.isFinite(player.duration)||player.duration<=0)return;
+   dur=player.duration;a=span?.[0]||0;b=Math.min(span?.[1]||dur,dur);
+   start.max=end.max=dur;marks.replaceChildren(...Array.from({length:5},(_,i)=>elem('span','',seconds(dur*i/4)+'s')));
+   player.currentTime=a;update();(kind==='audio'?wave():strip()).catch(()=>{if(w.open)draw();});
+  };player.src=url;
  }
- function summary(){
-    const count=area.querySelector(".count"),status=area.querySelector(".status"),noticeEl=area.querySelector(".notice");
-    if(!count||!status)return;
-    let a;try{a=data();}catch{return;}
-    const use=isRef(),enabled=use?a.items.filter(m=>m.enabled!==false):[];
-    const ns=TYPES.map(k=>enabled.filter(m=>m.kind===k).length);
-    count.textContent=ns.map((n,i)=>NAME[TYPES[i]]+" "+n+"/"+LIMIT[TYPES[i]]).join("    ·    ");
-    const totals={audio:0,video:0};const warnings=[];
-    for(const m of enabled){
-      const seconds=durations.get(m.file);
-      if(m.kind!=="image"&&seconds){
-         totals[m.kind]+=seconds;
-         if(seconds<1.9||seconds>30.1)warnings.push(base(m.file)+" 需 2–30 秒");
-      }
-      if(m.kind==="video"&&m.sound==="replace"&&!m.dub)warnings.push("请为 "+base(m.file)+" 选择替换配音");
-    }
-    TYPES.forEach((k,i)=>{if(ns[i]>LIMIT[k])warnings.push(NAME[k]+"超出上限");});
-    for(const k of ["audio","video"])if(totals[k]>60.1)warnings.push(NAME[k]+"总时长超出 60 秒");
-    if(isFirst()&&!a.first)warnings.push("请选择开场首帧");
-    if(use&&!enabled.length)warnings.push("请至少启用一份参考素材");
-    if(use){
-      const text=String(read(node,"prompt")||"");
-      const limits={ref:enabled.length,figure:ns[0],video:ns[1],audio:ns[2]};
-      for(const match of text.matchAll(/\b(ref|figure|video|audio)_(\d+)\b/g)){
-         if(Number(match[2])<1||Number(match[2])>limits[match[1]]){warnings.push("提示词中的 "+match[0]+" 没有对应的启用素材");break;}
-      }
-    }
-    if(read(node,"track")!==TRACK[0]&&!a.guide)warnings.push("请选择引导音轨");
-    const refInfo=use?"视频 "+totals.video.toFixed(1)+" / 60 秒 · 独立音频 "+totals.audio.toFixed(1)+" / 60 秒":"当前模式不读取参考列表";
-    status.textContent=warnings.join("  ·  ")||refInfo;
-    status.classList.toggle("warn",!!warnings.length);
-    if(!busy){noticeEl.textContent=warn||notice||"点击编号复制。排序或启停后请核对提示词中的编号。";noticeEl.classList.toggle("fail",!!warn);}
+ function settings(){
+  const w=modal('高级设置');
+  const form=elem('div','choice');
+  const modes=[[AUTO,AUTO],...MODE.map(t=>[t,t])];
+  const mode=selectList(modes,val('mode'),()=>{},'手动指定模式');
+  form.append(elem('span','','生成模式'),mode);
+  const models={};
+  for(const [key,label] of [['text_encoder','参考编码器'],['vae','图像 VAE'],['audio_decoder','音频 VAE']]){
+   const input=elem('input');input.value=val(key);input.disabled=linked(key);models[key]=input;form.append(elem('span','',label),input);
+  }
+  const r=elem('div','row buttons');
+  r.append(button('取消',()=>w.close()),button('保存',()=>{
+   w.close();mutate(()=>{set('mode',mode.value);for(const [k,v] of Object.entries(models))if(!v.disabled)set(k,v.value.trim()||'auto');});
+  },'primary'));
+  w.append(form,elem('small','','默认按已启用的素材识别任务。参考编码器用于读取素材和文字，不会改写提示词。'),r);
  }
  function render(){
-    if(disposed)return;
-    const t=TRACK.indexOf(read(node,"track"));
-    const prev=host.scrollTop,oldlist=area.querySelector(".refs")?.scrollTop||0;
-    area.replaceChildren();last=statusKey();const serial=++ticket;
-    let a;
-    area.append(nav(MODE,"mode"),nav(TRACK,"track"));
-    try{a=data();}
-    catch(e){
-       area.append(elem("span","fail","素材记录格式异常。请重新载入原工作流，或清空素材列表。"),
-         button("重置素材",()=>change(()=>write(node,"assets",JSON.stringify({version:1,first:"",guide:"",items:[]})))));
-       return;
-    }
-    const slots=elem("div","grid");slots.append(slot("开场首帧","first","image",isFirst(),"只用于开场"),slot("引导音轨","guide","audio",t>0,"音频或带声视频"));
-    area.append(slots);
-    const shelf=elem("section","group"+(isRef()?" used":"")),headRow=elem("div","spread");
-    headRow.append(elem("strong","","参考列表"),elem("span","count pill"));shelf.append(headRow);
-    const act=elem("div","spread"),files=elem("div","actions"),switches=elem("div","actions");
-    TYPES.forEach(k=>files.append(button("＋ "+NAME[k],()=>choose("add",k),"link","可多选"+NAME[k])));
-    switches.append(button("全选",()=>update(a=>a.items.forEach(m=>m.enabled=true))),button("全关",()=>update(a=>a.items.forEach(m=>m.enabled=false))));
-    act.append(files,switches);shelf.append(act);
-    const drop=elem("div","tray","拖放多个文件到这里   ·   每段视频或独立音频 2–30 秒");droppable(drop,"add",null);shelf.append(drop);
-    const tray=elem("div","refs"),cnt={image:0,video:0,audio:0};let total=0;
-    a.items.forEach((m,j)=>{
-       if(isRef()&&m.enabled!==false){cnt[m.kind]++;total++;}
-       tray.append(item(m,j,cnt,total));
-    });
-    shelf.append(tray,elem("div","status"));area.append(shelf);
-    const bottom=elem("div","foot");bottom.append(elem("small","notice"));area.append(bottom);summary();
-    requestAnimationFrame(()=>{if(!disposed&&serial===ticket){host.scrollTop=prev;tray.scrollTop=oldlist;}});
+  if(disposed||pending)return;
+  const a=get(),basic=a.page==='basic',p=plan(a),was=depot.querySelector('.shelf')?.scrollTop||0;
+  key=signature();
+  tabs.replaceChildren();
+  for(const [id,title] of [['basic','首帧 / 文生视频'],['refs','全能参考']]){
+   const b=button(title,()=>page(id),id===a.page?'on':'');
+   b.setAttribute('aria-pressed',String(id===a.page));tabs.append(b);
+  }
+  const first=a.first?tile({file:a.first,kind:'image',role:'first'},'首帧',0,!p.first):null;
+  const guide=a.guide?tile({file:a.guide,kind:'audio',role:'guide',clip:a.guideClip},'引导音轨',0,val('track')===TRACK[0]):null;
+  const make=(m,i)=>{
+   const idx=p.items.indexOf(m)+1;
+   return tile({...m,i},idx?'ref_'+idx:'未启用',idx,!idx);
+  };
+  const children=[];
+  if(basic&&a.items.length<=1&&a.items.every(m=>m.kind==='audio')&&!(guide&&a.items.length)){
+   const both=elem('div','duo');
+   both.append(first||blank('首帧','留空可直接文生','first','image'),
+       guide||(a.items.length?make(a.items[0],0):blank('参考音频','可选 · 拖入或点击','sound','audio')));
+   children.push(both);
+  }else{
+   const shelf=elem('div','shelf');
+   if(first)shelf.append(first);
+   a.items.forEach((m,i)=>shelf.append(make(m,i)));
+   if(guide)shelf.append(guide);
+   const any=shelf.childElementCount>0;
+   const add=blank(any?'添加':'添加参考素材',any?'拖放或点击':'可混选图片、视频、音频，点击素材插入编号','add',null,any?'mini':'wide');
+   if(any){shelf.append(add);children.push(shelf);}
+   else children.push(add);
+   const count=elem('div','audioRow');
+   count.append(elem('span','',TYPES.map((k,i)=>['图片','视频','音频'][i]+' '+p.items.filter(m=>m.kind===k).length+'/'+LIMIT[k]).join('   ·   ')),
+   button(first?'移除首帧':'＋ 固定首帧',()=>first?remove({role:'first'}):pick('first','image'),'link'));
+   children.push(count);
+  }
+  depot.replaceChildren(...children);
+  const shelf=depot.querySelector('.shelf');if(shelf)shelf.scrollTop=was;
+  footer.replaceChildren(status,button('高级设置',settings,'link'));
+  paintPrompt(a);check();
  }
- let previousPrompt="";
- const timer=setInterval(()=>{
-    if(disposed||busy||!node.graph||!host.isConnected)return;
-    if(statusKey()!==last)render();
-    else if(isRef()&&read(node,"prompt")!==previousPrompt){
-       previousPrompt=read(node,"prompt");summary();
-    }
- },500);
+ function refresh(){
+  if(disposed||pending)return;
+  try{
+   if(signature()!==key){render();return;}
+   if(root.activeElement!==editor&&!linked('prompt')&&textOf(editor)!==(val('prompt')||''))paintPrompt(get());
+  }catch(e){signal(e.message,true);}
+ }
+ const timer=setInterval(()=>{if(host.isConnected)refresh();},550);
  const removed=node.onRemoved;
  node.onRemoved=function(...args){
-    disposed=true;
-    clearInterval(timer);
-    panels.delete(node);
-    return removed?.apply(this,args);
+  dialog?.close();disposed=true;clearInterval(timer);panels.delete(node);document.removeEventListener('paste',pasteHover,true);
+  return removed?.apply(this,args);
  };
- for(const k of ["mousedown","pointerdown","dblclick","wheel","keydown","keyup","contextmenu"])host.addEventListener(k,e=>e.stopPropagation());
- panels.set(node,render);
- requestAnimationFrame(render);
+ for(const k of ['mousedown','pointerdown','dblclick','wheel','keydown','keyup','contextmenu','paste','copy','cut'])host.addEventListener(k,e=>e.stopPropagation());
+ panels.set(node,refresh);requestAnimationFrame(refresh);
 }
-function refresh(node){
- if(node.comfyClass!==NODE)return;
- mount(node);
- panels.get(node)?.();
-}
+function refreshNode(n){if(n.comfyClass!==NODE)return;mount(n);panels.get(n)?.();}
 app.registerExtension({
- name:"dapao.tela.magi2.media",
- nodeCreated(n){if(n.comfyClass===NODE)mount(n);},
- loadedGraphNode(n){if(n.comfyClass===NODE)requestAnimationFrame(()=>refresh(n));},
- afterConfigureGraph(){for(const n of app.graph?._nodes||[])if(n.comfyClass===NODE)refresh(n);}
+ name:'dapao.tela.magi2.media',
+ nodeCreated:refreshNode,
+ loadedGraphNode(n){if(n.comfyClass===NODE)requestAnimationFrame(()=>refreshNode(n));},
+ afterConfigureGraph(){for(const n of app.graph?._nodes||[])if(n.comfyClass===NODE)refreshNode(n);}
 });

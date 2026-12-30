@@ -7,7 +7,7 @@ WEB_DIRECTORY = "./web"
 NODE_CLASS_MAPPINGS = {"DapaoTelaMagi2AutoStart": DapaoTelaMagi2AutoStart,
                        "DapaoTelaMagi2Media": DapaoTelaMagi2Media}
 NODE_DISPLAY_NAME_MAPPINGS = {
-    "DapaoTelaMagi2Media": "dapao-TELA · MAGI-2 模式与素材@炮老师的小课堂",
+    "DapaoTelaMagi2Media": "dapao-TELA · MAGI-2 智能一体化@炮老师的小课堂",
     "DapaoTelaMagi2AutoStart": "dapao-TELA · MAGI-2 自动启动@炮老师的小课堂",
 }
 

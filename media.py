@@ -294,17 +294,103 @@ def _guide(path, override, track, seconds, fps):
     return {"waveform": wave.unsqueeze(0), "sample_rate": 44100}, (
         f"{track}  {label} · {held / 44100:.3f} 秒 · {action}")
 
+AUTO = "智能识别"
+MODES.append(AUTO)
+
+
+def _resolve_mode(mode, track, assets, first_override=None, guide_override=None, extra_refs=None):
+    """Infer the request from the active page only. Old fixed-mode workflows still work."""
+    if mode != AUTO:
+        return mode
+    plan = _read_assets(assets)
+    items = plan.get("items", [])
+    if not isinstance(items, list) or any(not isinstance(i, dict) or
+            not isinstance(i.get("enabled", True), bool) for i in items):
+        raise ValueError("素材列表无效，请重新选择文件。")
+    first = bool(plan.get("first")) or first_override is not None
+    refs = any(i.get("enabled", True) for i in items) or bool(extra_refs and extra_refs.get("groups"))
+    return MODES[int(first) + 2 * int(refs)]
+
+
+def _cut(path, clip, kind, folder, name, *, reference=False, muted=False):
+    if clip is None:
+        return path, ""
+    if kind not in ("video","audio") or not isinstance(clip, list) or len(clip)!=2 or not all(
+            type(v) in (float,int) and math.isfinite(v) for v in clip):
+        raise ValueError("剪辑范围应为有效的开始和结束时间。")
+    a,b=clip
+    duration,has_video,channels=_probe(path)
+    if a < 0 or b <= a or b > duration + 0.1 or a >= duration:
+        raise ValueError(f"「{path.name}」的选段超出文件时长 {duration:.3f} 秒，请重新截取。")
+    b=min(b,duration)
+    if b-a > 30.001 or b-a < (1.9999 if reference else 0.05):
+        raise ValueError(f"「{path.name}」选段需在 {'2' if reference else '0.05'} 至 30 秒之间。")
+    if kind=="video" and not has_video or kind=="audio" and not channels:
+        raise ValueError(f"「{path.name}」找不到所需的画面或声音。")
+    from .magi2 import _service_dir
+    deps=_service_dir()/"auto_deps.json"
+    ffmpeg=json.loads(deps.read_bytes()).get("ffmpeg_exe") if deps.is_file() else None
+    if not ffmpeg or not Path(ffmpeg).is_file():
+        import imageio_ffmpeg
+        ffmpeg=imageio_ffmpeg.get_ffmpeg_exe()
+    target=folder/(name+('.mp4' if kind=='video' else '.wav'))
+    cmd=[ffmpeg,'-loglevel','error','-nostdin','-n','-threads','2','-protocol_whitelist','file',
+         '-format_whitelist',DEMUXERS,'-ss',f'{a:.6f}','-i',str(path),'-t',f'{b-a:.6f}',
+         '-map_metadata','-1','-map_chapters','-1','-sn','-dn']
+    if kind=='video':
+        cmd.extend(['-map','0:v:0','-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2','-pix_fmt','yuv420p',
+                    '-c:v','libx264','-threads','2','-preset','veryfast','-crf','14'])
+        if muted or not channels:
+            cmd.append('-an')
+        else:
+            cmd.extend(['-map','0:a:0','-c:a','aac','-b:a','224k','-ar','44100','-ac','2'])
+    else:
+        cmd.extend(['-vn','-map','0:a:0','-c:a','pcm_f32le','-ar','44100','-ac','2'])
+    try:
+        subprocess.run([*cmd,str(target)],capture_output=True,timeout=180,check=True,
+                       creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+    except (OSError,subprocess.SubprocessError) as e:
+        raise ValueError(f"「{path.name}」选段解码失败，请检查格式和时间范围。") from e
+    return target, f"{path.name}  {a:.3f}–{b:.3f} 秒"
+
+
+def _segments(mode, track, assets, groups, guide, folder):
+    if mode not in USE_REFS and not guide:
+        return groups,guide,{}
+    opts=_read_assets(assets)
+    local=[i for i in opts.get("items",[]) if i.get("enabled",True)] if mode in USE_REFS else []
+    names={}
+    def cut(file,span,kind,name,**flags):
+        sliced,caption=_cut(file,span,kind,folder,name,**flags)
+        if caption:
+            names[sliced.name]=caption
+        return sliced
+    result=[]
+    for i,(kind,path,dub) in enumerate(groups):
+        item=local[i] if i<len(local) else {}
+        src=cut(path,item.get("clip"),kind,f"source_{i+1}",reference=True,muted=dub!=path)
+        if dub == path:
+            dub=src
+        elif dub is not None:
+            dub=cut(dub,item.get("dubClip"),'audio',f"dub_{i+1}")
+        result.append((kind,src,dub))
+    if guide is not None:
+        guide=cut(guide,opts.get("guideClip"),'audio','guide')
+    return result,guide,names
+
+
+
 class DapaoTelaMagi2Media:
     CATEGORY = "dapao-TELA"
     FUNCTION = "route"
     RETURN_TYPES = ("IMAGE", "TELA_OPTS", "STRING", "STRING", "INT", "STRING")
     RETURN_NAMES = ("首帧", "高级选项", "提示词", "尺寸", "帧数", "实际素材")
-    DESCRIPTION = "文生与首帧可直接用 TELA。多模态及锁定音轨需要兼容引擎与作者 MAGI-2 编码节点。只读取当前模式启用的素材。"
+    DESCRIPTION = "无素材直接文生，首帧单独固定，拖入图片、视频或声音自动组成参考。点素材插入编号。剪辑只作用于本次输入，提示词原文传入。"
 
     @classmethod
     def INPUT_TYPES(cls):
         return {"required": {
-            "mode": (MODES, {"default": MODES[0], "display_name": "生成模式"}),
+            "mode": (MODES, {"default": AUTO, "display_name": "生成模式"}),
             "track": (TRACKS, {"default": TRACKS[0], "display_name": "声音方式"}),
             "assets": ("STRING", {"default": "{}", "multiline": True, "dynamicPrompts": False, "display_name":"素材清单"}),
             "prompt": ("STRING", {"default": "", "multiline": True, "dynamicPrompts":False, "display_name":"提示词"}),
@@ -324,7 +410,7 @@ class DapaoTelaMagi2Media:
         }}
 
     def check_lazy_status(self, mode, track, **kwargs):
-        need={"first_override":mode in USE_FIRST,"guide_override":track!=TRACKS[0],"extra_refs":mode in USE_REFS}
+        need={"first_override":mode == AUTO or mode in USE_FIRST,"guide_override":track!=TRACKS[0],"extra_refs":mode == AUTO or mode in USE_REFS}
         return [k for k,v in need.items() if v and k in kwargs and kwargs[k] is None]
 
     @classmethod
@@ -352,44 +438,57 @@ class DapaoTelaMagi2Media:
                 raise ValueError("参考和时长参数由模式节点管理，请清除高级节点里的重复选项。")
         extras.append(f"fps={fps:g}")
         start=time.monotonic()
+        auto = mode == AUTO
+        mode=_resolve_mode(mode,track,assets,first_override,guide_override,extra_refs)
         first,guide,groups=_selected(mode,track,assets,first_override is not None,guide_override is not None,extra_refs)
-        spec,refs=_references(groups)
-        image=sound=None
-        init = 1 + int(fps == 25)
-        native = init + 4 * math.ceil((frames - init) / 4)
-        lines=[f"{mode} · {track} · {width}×{height} · {frames} 帧请求 · {fps:g} fps · 预计输出 {native} 帧 / {native/fps:g} 秒"]
-        if mode in USE_FIRST:
-            image=_first_frame(first) if first else first_override[:1]
-            if not len(image):
-                raise ValueError("首帧没有可用的图片。")
-            lines.append("首帧  "+(first.name if first else "外接图片"))
-        if track!=TRACKS[0]:
-            sound,note=_guide(guide,guide_override,track,seconds,fps)
-            lines.append(note)
-        lines+=refs
-        if spec or sound is not None:
-            home=_service_dir()
-            if not server or server.get("server_url")!="http://127.0.0.1:8912":
-                raise ValueError("多模态与锁音请先把 #18 的 server 接到本节点的 server。")
-            index = home/"active_runtime.json"
-            if not index.is_file():
-                raise RuntimeError("未检测到 #18 管理的本机 TELA，请先完成运行库配置。")
-            record=json.loads(index.read_bytes())["active"]
-            manifest = json.loads(Path(__file__).with_name("runtime_release.json").read_bytes())
-            known = manifest.get("reference_format")==2 and all(
-                record.get("sha256",{}).get(name)==manifest.get("files",{}).get("bin/"+name) and bool(record.get("sha256",{}).get(name))
-                for name in ("tela.exe","tela.dll","tela_w4a4.dll"))
-            if not known and record.get('reference_format') != 2:
-                raise RuntimeError("所选 TELA 运行库尚未适配参考输入。请安装支持条件接口的运行库，或选文生/首帧并生成声音。")
-            from .conditioning import prepare_condition
-            key=prepare_condition(home,prompt,spec,first_frame=image,guide_audio=sound,width=width,height=height,
-                                  seconds=seconds,fps=fps,text_encoder=text_encoder,vae=vae,audio_decoder=audio_decoder)
-            if not re.fullmatch('[a-f0-9]{64}',key):
-                raise ValueError("参考编码标识无效。")
-            image=None
-            extras.append('reference-id='+key)
-            lines.append(f"条件 {key[:12]} · 编码及准备 {time.monotonic()-start:.2f} 秒")
-        opts['extra_options']=extras
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix="dapao-magi2-clips-") as temp:
+            groups,guide,labels=_segments(mode,track,assets,groups,guide,Path(temp))
+            spec,refs=_references(groups)
+            image=sound=None
+            init = 1 + int(fps == 25)
+            native = init + 4 * math.ceil((frames - init) / 4)
+            lines=[f"{mode} · {track} · {width}×{height} · {frames} 帧请求 · {fps:g} fps · 预计输出 {native} 帧 / {native/fps:g} 秒"]
+            if mode in USE_FIRST:
+                image=_first_frame(first) if first else first_override[:1]
+                if not len(image):
+                    raise ValueError("首帧没有可用的图片。")
+                lines.append("首帧  "+(first.name if first else "外接图片"))
+            if track!=TRACKS[0]:
+                sound,note=_guide(guide,guide_override,track,seconds,fps)
+                lines.append(note)
+            lines+=refs
+            if auto:
+                for n in re.findall(r"(?<![a-zA-Z0-9_])ref_(\d+)(?![a-zA-Z0-9_])",prompt,flags=re.I):
+                    if not 1<=int(n)<=len(groups):
+                        raise ValueError(f"提示词里的 ref_{n} 找不到对应素材，请点击素材重新插入编号。")
+            if spec or sound is not None:
+                home=_service_dir()
+                if not server or server.get("server_url")!="http://127.0.0.1:8912":
+                    raise ValueError("多模态与锁音请先把 #18 的 server 接到本节点的 server。")
+                index = home/"active_runtime.json"
+                if not index.is_file():
+                    raise RuntimeError("未检测到 #18 管理的本机 TELA，请先完成运行库配置。")
+                record=json.loads(index.read_bytes())["active"]
+                manifest = json.loads(Path(__file__).with_name("runtime_release.json").read_bytes())
+                known = manifest.get("reference_format")==2 and all(
+                    record.get("sha256",{}).get(name)==manifest.get("files",{}).get("bin/"+name) and bool(record.get("sha256",{}).get(name))
+                    for name in ("tela.exe","tela.dll","tela_w4a4.dll"))
+                if not known and record.get('reference_format') != 2:
+                    raise RuntimeError("所选 TELA 运行库尚未适配参考输入。请安装支持条件接口的运行库，或选文生/首帧并生成声音。")
+                from .conditioning import prepare_condition
+                key=prepare_condition(home,prompt,spec,first_frame=image,guide_audio=sound,width=width,height=height,
+                                      seconds=seconds,fps=fps,text_encoder=text_encoder,vae=vae,audio_decoder=audio_decoder)
+                if not re.fullmatch('[a-f0-9]{64}',key):
+                    raise ValueError("参考编码标识无效。")
+                image=None
+                extras.append('reference-id='+key)
+                lines.append(f"条件 {key[:12]} · 编码及准备 {time.monotonic()-start:.2f} 秒")
+            opts['extra_options']=extras
+        if auto:
+            lines[0]="智能识别 · "+lines[0]
         msg='\n'.join(lines)
+        for alias,label in labels.items():
+            msg=msg.replace(alias,label)
         logging.getLogger('dapao-TELA').info('[dapao-TELA] %s',msg)
         return image,opts,prompt,f'{width}x{height}',frames,msg
