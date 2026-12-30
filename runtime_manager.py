@@ -18,6 +18,9 @@ import urllib.request
 
 import psutil
 
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 PORT = 8912
 SUPPORTED_ABIS = {5}
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -127,7 +130,11 @@ def paths(home):
     options.extend(["--spark", "on", "--spark-topk", "0.25", "--fps", "25",
                     "--steps", "6", "--pix-fmt", "yuv420p"])
     env = os.environ.copy()
-    if cfg.get("cuda_bin"):
+    auto = read(home / "auto_deps.json") if (home / "auto_deps.json").is_file() else {}
+    if auto:
+        env.update(TELA_FFMPEG=auto["ffmpeg_exe"], TELA_FFPROBE=auto["ffprobe_exe"])
+        env["PATH"] = os.pathsep.join([auto["cuda_bin"], auto["ffmpeg_bin"], env["PATH"]])
+    elif cfg.get("cuda_bin"):
         cuda = resolve(cfg["cuda_bin"])
         require(cuda.is_dir(), f"CUDA 运行目录不存在 {cuda}")
         env["PATH"] = os.pathsep.join([str(cuda / "x64"), str(cuda), env["PATH"]])
@@ -203,8 +210,8 @@ def ensure(home, record):
                 "已运行的服务与当前配置不一致，请在空闲时停止旧服务再运行。")
         action = "reused"
     else:
-        if "sha256" in record:
-            require(fingerprint(folder) == record["sha256"], "运行库有变动，请先进行版本兼容检查。")
+        require("sha256" in record, "未找到可信引擎记录，请核查来源后用 activate runtime 手动验证。")
+        require(fingerprint(folder) == record["sha256"], "运行库有变动，请先进行版本兼容检查。")
         proc, data, entry = start(home, cmd, env, PORT)
         try:
             write(path, entry)
@@ -253,9 +260,21 @@ def main():
                         str(Path(__file__).resolve().parents[3] / "MAGI2_Tela_Lab"))))
     parser.add_argument("command", choices=["ensure", "check", "activate", "rollback", "stop"])
     parser.add_argument("version", nargs="?")
+    parser.add_argument("--models-root", type=Path, action="append", default=[])
+    parser.add_argument("--comfy-port", type=int, default=8188)
     args = parser.parse_args()
+    if args.command == "ensure":
+        args.home.mkdir(parents=True, exist_ok=True)
     home = args.home.resolve(strict=True)
     with lock(home):
+        if args.command == "ensure":
+            from install import bootstrap
+            bootstrap(home, offline=os.environ.get("DAPAO_TELA_OFFLINE") == "1")
+            if not (home / "dapao-tela.json").exists():
+                from model_setup import prepare_models
+                deps = read(home / "auto_deps.json")
+                roots = args.models_root or [home.parent / "ComfyUI/models"]
+                prepare_models(home, roots, deps["cuda_bin"], args.comfy_port)
         index = home / "active_runtime.json"
         state = read(index) if index.exists() else {"active": {"name": "runtime"}}
         current = state["active"]

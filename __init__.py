@@ -1,4 +1,4 @@
-"""ComfyUI-dapao-TELA. No service work during extension discovery."""
+"""ComfyUI-dapao-TELA. No downloads, CUDA work or server startup on import."""
 from .magi2 import DapaoTelaMagi2AutoStart
 
 WEB_DIRECTORY = "./web"
@@ -6,4 +6,20 @@ NODE_CLASS_MAPPINGS = {"DapaoTelaMagi2AutoStart": DapaoTelaMagi2AutoStart}
 NODE_DISPLAY_NAME_MAPPINGS = {
     "DapaoTelaMagi2AutoStart": "dapao-TELA · MAGI-2 自动启动@炮老师的小课堂",
 }
+
+
+def _register_upstream():
+    # Prefer the user's own TELA nodes. Do not copy into sibling custom_nodes folders.
+    import nodes
+    wanted = ("TelaVideoRender", "TelaAdvancedOptions", "TelaFreeVRAM")
+    if all(name in nodes.NODE_CLASS_MAPPINGS for name in wanted):
+        return
+    from . import vendor
+    for name in wanted:
+        if name not in nodes.NODE_CLASS_MAPPINGS:
+            NODE_CLASS_MAPPINGS[name] = vendor.NODE_CLASS_MAPPINGS[name]
+            NODE_DISPLAY_NAME_MAPPINGS[name] = vendor.NODE_DISPLAY_NAME_MAPPINGS[name]
+
+
+_register_upstream()
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]

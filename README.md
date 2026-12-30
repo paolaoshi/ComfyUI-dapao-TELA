@@ -1,82 +1,88 @@
 # ComfyUI-dapao-TELA
 
-在 ComfyUI 中运行 MAGI-2 时，自动启动或复用本机 TELA 服务。生成视频、稀疏注意力和释放显存沿用 [TELA 上游节点](https://github.com/sfumato-ai/tela/tree/6aba3294f172ae2380f6e4bc250ae44f1aacb35d/comfyui)。
+**Windows RTX 50 系 · MAGI-2 本机自动安装版**。在正常使用 NVIDIA 显卡的 ComfyUI 中安装插件，按下表放好模型，运行整张工作流即可。第一次会准备运行库、查找模型、按需转换两份 VAE 并生成本机配置。后续只检查本地文件。运行结束由作者节点释放显存。
 
-插件提供一个节点 **dapao-TELA · MAGI-2 自动启动@炮老师的小课堂**，类型为 `DapaoTelaMagi2AutoStart`。只有执行到这个节点时才会启动引擎。打开画布、启动 ComfyUI 和检查节点列表均不会加载模型。日常运行不检查网络更新。
-
-## 安装前确认
-
-- Windows x64、Python 3.11 或更高版本，已在 ComfyUI 的 Python 环境中安装 psutil。需要 NVIDIA GPU、与引擎匹配的 CUDA 运行库和可用的 FFmpeg。
-- 已安装提供 `TelaVideoRender`、`TelaAdvancedOptions`、`TelaFreeVRAM` 的官方节点包。请使用同一套上游版本，避免注册重名节点。
-- 需要支持 MAGI-2、W4A8 分片、`audio=generate` 和 HTTP 服务的 TELA 引擎。兼容基线为 [MAGI-2 引擎](https://github.com/sfumato-ai/tela/pull/630)、[服务路由修复](https://github.com/sfumato-ai/tela/pull/631) 所在的源码版本，当前适配 ABI 5。仅凭版本字符串 0.6.3 不能判断二进制包是否包含这些功能。
-- 测试环境用的是基于上述源码独立编译、调整了显存工作区和声音参数兼容性的本地引擎。其他版本需单独验证，尤其在 32 GB 显存下请从短片开始。仓库不分发 TELA 二进制、引擎补丁、模型或私人工作流。
-- 主权重示例为 [MAGI-2-ComfyUI](https://modelscope.cn/models/Alissonerdx/MAGI-2-ComfyUI/files) 的 w4a8_sharded。请自行准备匹配的编码器、解码器、音频统计文件与 LoRA。配置文件给出了示例路径。下载和使用各依赖前请查看各自许可。
+> **许可与来源**　这是独立社区适配。随插件提供的 [原版 TELA 节点](vendor/ORIGIN.md) 以及独立下载的 [引擎](https://github.com/paolaoshi/ComfyUI-dapao-TELA/releases/tag/v0.2.0) 适用 [Business Source License 1.1 全文](vendor/LICENSE) 与 [第三方声明](vendor/THIRD_PARTY_NOTICES.txt)。请先阅读生产使用条件和限制。模型、CUDA 和媒体工具各自遵循原许可。发布包不含模型，也不代用户接受其他软件的协议。
 
 ## 安装
 
-在 ComfyUI 的 custom_nodes 目录中运行以下命令。将 python 换成实际启动 ComfyUI 的解释器。
+1. 使用支持 Git 地址的 ComfyUI-Manager 安装本仓库。也可以在 ComfyUI 的 custom_nodes 目录执行下方命令。请将 python 换成启动 ComfyUI 的 Python。
+2. 重启 ComfyUI，搜索 **dapao-TELA · MAGI-2 自动启动@炮老师的小课堂**。支持 install.py 的管理器会在首装时准备引擎。手动克隆或管理器跳过安装脚本时，第一次运行该节点会自动补齐。首次下载需要网络，也可以使用离线包。
+3. 放好下表的模型，按接线说明运行。有同名官方节点时优先复用，缺少的三个节点由固定版本的上游源码补齐。无需再装 H3 或手动启动服务。只有实际运行本分支才会加载模型。
 
 ```powershell
 git clone https://github.com/paolaoshi/ComfyUI-dapao-TELA.git
 python -m pip install -r ./ComfyUI-dapao-TELA/requirements.txt
 ```
 
-默认目录如下。可以通过本机环境变量 `DAPAO_TELA_MAGI2_HOME` 指向其他运行目录，重启 ComfyUI 后生效。工作流无法指定可执行文件或任意启动命令。
+### 适用范围
 
-```text
-工作目录/
-├── ComfyUI/
-│   └── custom_nodes/
-│       ├── ComfyUI-dapao-TELA/
-│       └── ComfyUI-Tela-Official/
-└── MAGI2_Tela_Lab/
-    ├── dapao-tela.json
-    ├── runtime/bin/            放置可信的 tela.exe 和配套 DLL
-    ├── models/w4a8_sharded/    分片索引和全部分片
-    ├── aux/                    转成兼容格式的编码器文件
-    └── versions/               可选的本地候选引擎
-```
+- Windows x64、Python 3.11+、可用的 NVIDIA RTX 50 系 SM 12.0 显卡及 CUDA 13 兼容驱动。安装器检查 nvidia-smi、驱动版本和 [Microsoft VC++ x64 运行库](https://aka.ms/vs/17/release/vc_redist.x64.exe)。缺少系统驱动或 VC++ 时给出提示，不自动提权或改系统设置。
+- 在 RTX 5090 D 32 GB、96 GB 内存机器上开发测试。相同架构的其他卡也要考虑显存、内存和磁盘容量。先用小尺寸短片测试。暂未覆盖 30/40 系、Linux、macOS 或多 GPU 调度。
+- W4A8 主模型约 275 GB。建议使用高速 SSD。运行库下载约 112 MB。没有匹配依赖时，另需下载约 423 MB 的 [NVIDIA cuBLAS 包](https://pypi.org/project/nvidia-cublas/13.8.0.4/) 和约 198 MB 的 [FFmpeg 与 FFprobe](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-11-30-12-45)。解压、缓存和两份 VAE 转换请额外留足空间，建议至少预留 8 GB。
+- 只从固定来源获取运行文件，优先复用通过校验的本机依赖。缺失时尝试直连，超时后可使用系统已有网络配置并续传。不会改代理、系统 PATH 或 H3 的引擎。安装时会验证发布包和文件 SHA-256。模型不在自动下载范围内。
 
-1. 将 [config.example.json](config.example.json) 复制到运行目录并改名为 `dapao-tela.json`。相对路径从这个运行目录开始解析。按实际位置修改所有模型路径和 CUDA 目录。若 CUDA 已在 PATH，可把 `cuda_bin` 设为空字符串。
-2. 将 `comfy_port` 改成自己的 ComfyUI 端口。示例使用 8188。引擎只监听 127.0.0.1 的 8912 端口，遇到陌生进程占用会停止并提示。
-3. `vram_budget` 控制常驻权重预算，`ram_budget` 控制锁页内存上限。还要为中间张量、系统和解码留空间。示例中的 2gb 与 38gb 是一台 32 GB 显存、96 GB 内存机器的测试配置。实际占用会随任务而变。
-4. 重启 ComfyUI。在节点搜索中输入 dapao-TELA。如果服务器已由其他程序启动，只有在进程归属、启动参数、端口和状态都匹配时才会复用。
+## 模型放置
 
-## 接线和运行
+推荐按下表相对 **ComfyUI/models/** 放置。本插件会检查标准模型目录和 ComfyUI 配置的其他模型路径，也支持在 models/magi2 内按对应子目录放置。首次缺文件时会列出缺项。请使用可信的原始模型文件。
 
-| 来源 | 接到 | 用途 |
+| 组件 | 建议位置 | 来源 |
 |---|---|---|
-| dapao-TELA 的 server | TelaVideoRender 的 server | 按需启动并提供本机地址 |
-| 同一个 server | TelaFreeVRAM 的 server | 确保释放的是同一服务 |
-| TelaVideoRender 的 video_path | TelaFreeVRAM 的 trigger | 视频写入完成后再释放 |
+| W4A8 主模型 | diffusion_models/w4a8_sharded/ 内保留 model.safetensors.index.json 和 41 个分片 | [魔搭](https://modelscope.cn/models/Alissonerdx/MAGI-2-ComfyUI/files) |
+| 音频统计 | diffusion_models/audio_latent_stats.safetensors | [魔搭](https://modelscope.cn/models/Alissonerdx/MAGI-2-ComfyUI/files) |
+| 文本编码器 | text_encoders/qwen3.5_27b_w4a8_int.safetensors | [魔搭](https://modelscope.cn/models/Alissonerdx/MAGI-2-ComfyUI/files) |
+| 分词器 | text_encoders/Qwen3.5-27B/tokenizer.json | [Qwen 官方仓库](https://modelscope.cn/models/Qwen/Qwen3.5-27B/files) |
+| 首帧编码器 | vae/Wan2.2_VAE.pth | [Wan2.2](https://modelscope.cn/models/Wan-AI/Wan2.2-TI2V-5B/files) |
+| 视频解码 | vae/turbo_vae/model.safetensors | [MAGI-2-TurboVAED](https://huggingface.co/sand-ai/MAGI-2-TurboVAED/tree/main) |
+| 音频编解码 | vae/ear_vae/pretrained_weight/ear_vae_44k.pyt | [EAR VAE](https://modelscope.cn/models/earlab/EAR_VAE/files) |
+| V3 六步 LoRA | loras/magi2_dmd2_v3_4-6step_WIP_g0042.safetensors | [LoRA 目录](https://huggingface.co/Alissonerdx/MAGI-2-ComfyUI/tree/main/loras) |
+
+自动方案只使用 W4A8，不需要原始全精度权重。Wan 和 EAR 原档将用受限的 PyTorch CPU 权重读取方式转换为 safetensors，并逐张量核验。已存在匹配的 Wan2.2_VAE.safetensors 和 ear_vae_44k.safetensors 时直接使用。原始模型保留。
+
+## 接线与操作
+
+| 从这里接出 | 接到这里 | 作用 |
+|---|---|---|
+| dapao-TELA 的 server | TelaVideoRender 的 server | 自动启动或复用本机服务 |
+| 同一个 server | TelaFreeVRAM 的 server | 指定释放同一服务 |
+| TelaVideoRender 的 video_path | TelaFreeVRAM 的 trigger | 等视频保存完成再释放 |
 | TelaVideoRender 的 video_path | PreviewAny 的 source | 显示原片路径 |
-| TelaFreeVRAM 的 status_json | 另一个 PreviewAny 的 source | 显示显存释放回执 |
-| LoadImage 的 IMAGE | TelaVideoRender 的 ref_image | 可选的单张首帧，纯文生请断开 |
-| TelaAdvancedOptions 的 advanced | TelaVideoRender 的 advanced | 可选的 Spark 设置 |
+| TelaFreeVRAM 的 status_json | 另一个 PreviewAny 的 source | 查看释放回执 |
+| LoadImage 的 IMAGE | TelaVideoRender 的 ref_image | 可选的单张首帧，纯文生断开即可 |
+| TelaAdvancedOptions 的 advanced | TelaVideoRender 的 advanced | 可设 Spark 为 on、spark_topk 为 0.25 |
 
-两个作者节点的 server_url 均可填写 `http://127.0.0.1:8912`。保持 model 空白、audio 为 generate，使用匹配的六步 LoRA 时可设 steps 为 6。按 25 fps 设置帧数，seconds 为 0 时取 frames。output_path 留空时作者节点将视频写入系统临时目录，需要保留的文件请另存。指定路径前注意同名文件可能被覆盖。
+服务固定只监听本机 127.0.0.1 的 8912 端口。两个作者节点的 server_url 可以填写 `http://127.0.0.1:8912`，连接 server 会优先使用自动提供的地址。保留 model 空白、audio 为 generate、seconds 为 0，使用上表 LoRA 时设 steps 为 6。25 fps 下 250 帧为 10 秒，宽高对齐 16 的倍数。output_path 留空时作者节点将文件保存到系统临时目录，保留作品请另存或指定新的完整 MP4 输出路径。
 
-点击 **Run（运行）** 执行整张工作流。只运行选中的生成节点可能跳过下游释放节点。正常完成后由作者节点请求 `/free`，服务进程保留供下一次使用。出错或中断时，下游节点可能不执行，服务会在实际空闲 45 秒后尝试卸载。停止 ComfyUI 的轮询不保证后端渲染立即中断。切换其他分支前请将本分支的生成、释放和预览输出一起停用。
+点击 **Run（运行）** 执行整张工作流。只运行选中的生成节点可能跳过显存释放。正常完成后作者节点会调用 /free，服务进程保留供下次使用。失败或中断时引擎在实际空闲 45 秒后尝试自动卸载，停止前端轮询不保证立即中止后台计算。切换其他分支时一起停用此分支的所有输出节点。当前验证的条件为纯文生和单图首帧，作者通用节点上的其他控件不代表 MAGI-2 已支持相应模式。
 
-## 本地版本检查与回退
+## 本地目录与离线安装
 
-以下命令在本插件目录内执行。非默认安装位置请在子命令前指定 `--home "运行目录"`。只测试来源可信的本机可执行文件。
+默认运行目录为与 ComfyUI 同级的 MAGI2_Tela_Lab。也可以在启动 ComfyUI 前设置 `DAPAO_TELA_MAGI2_HOME` 指向可写目录。不要放在 web 目录内。配置和缓存独立于插件源码。
+
+- runtime/bin 保存本机引擎，downloads 保存下载包，deps 保存独立依赖，aux 保存已转换的 VAE，logs 保存启动日志。
+- dapao-tela.json 记录模型路径和预算。已有手工配置不会自动改写。更换模型位置后可以修改该文件，或将其另存改名，待下次执行重新识别。高级用户可参考 [配置示例](config.example.json)。vram_budget 控制常驻权重，ram_budget 控制锁页内存上限，另需显存工作区。
+- [运行包清单](runtime_release.json) 固定本次版本。离线时把原名引擎 ZIP 和缺失依赖的原包放入运行目录的 downloads，或通过 `DAPAO_TELA_ARCHIVES` 指向离线包目录。依赖名称和校验值见 [依赖清单源码](runtime_deps.py)。设置 `DAPAO_TELA_OFFLINE=1` 可禁止下载。
+- 引擎仅把自动下载的依赖注入自己的进程。确需使用自备媒体工具时，可通过 `TELA_FFMPEG`、`TELA_FFPROBE` 指定可信程序的绝对路径。请勿使用来源不明的文件。
+- 在插件目录运行 `python install.py` 可单独执行环境准备。使用 `python install.py --offline` 可检查离线安装。已装版本不会被覆盖。
+
+## 手动适配更新
+
+日常不查上游更新。当前引擎基于 [MAGI-2 支持](https://github.com/sfumato-ai/tela/pull/630) 和 [服务路由修复](https://github.com/sfumato-ai/tela/pull/631) 后的 [6aba3294](https://github.com/sfumato-ai/tela/tree/6aba3294f172ae2380f6e4bc250ae44f1aacb35d)。针对 W4A8 临时显存和 audio=generate 做了适配，包内附说明与补丁。上游原始 0.6.3 发行包与此社区构建不同。
+
+更新插件后可把它当前固定的发行包准备到一个新候选目录。以下命令在插件目录运行，python 仍使用 ComfyUI 的解释器。
 
 ```powershell
-python runtime_manager.py check runtime
-python runtime_manager.py check candidate1
+git pull --ff-only
+python install.py --candidate test1
+python runtime_manager.py check test1
 python runtime_manager.py stop
-python runtime_manager.py activate candidate1
-python runtime_manager.py ensure
+python runtime_manager.py activate test1
 ```
 
-- 保留当前 runtime 目录。将另一个版本装入 `versions/candidate1/bin`，包括对应 DLL。check 在临时回环端口检查 ABI、就绪状态、MAGI-2 参数校验和显存释放接口。使用刻意越界的 Spark 参数确认模型路由，预期收到参数错误。它不验证最终画质、性能或全部算子。
-- stop 仅在 ComfyUI 与 TELA 都空闲并核对进程归属后关闭本机服务。若服务原本没有启动，跳过 stop。activate 会重新检查候选版本，成功后原子写入本地版本选择和文件摘要。检查失败不会切换。ensure 只负责启动或复用服务，日常直接从工作流运行即可。
-- 切换后请实际跑一条短片。需要恢复时，在空闲状态下执行 `python runtime_manager.py stop`，然后执行 `python runtime_manager.py rollback`。请勿直接覆盖旧版本文件。
-- 上游更改 ABI、CLI 或服务接口时，先审查并调整 runtime_manager.py。上游修改 ComfyUI 插槽时，检查 magi2.py 里的接口校验和接线。升级本插件前可在仓库目录手动运行 `git pull --ff-only`，然后重启 ComfyUI。引擎与插件分开升级。
+也可将另一个可信引擎手动放在运行目录下的 versions/test1/bin，再从 check 开始。check 使用临时回环端口检查 ABI、服务就绪、MAGI-2 参数路由和释放接口。它会提交故意越界的 Spark 参数，预期在推理前被拒绝。未启动主服务时跳过 stop。仅在 TELA 与 ComfyUI 都无任务时切换。切换完成后请跑短片复核，接口预检不代表画质或性能验证。恢复时先停止服务，再运行 `python runtime_manager.py rollback`。不要覆盖旧引擎。
 
-## 验证和排错
+## 验证
 
-本地单元测试使用模拟服务，运行 `python -m unittest discover -s tests`。实际运行日志在运行目录的 logs 文件夹中。查看 [本机服务状态](http://127.0.0.1:8912/health) 时，ready 表示服务可接收请求，vram_loaded 为 false 表示服务报告已卸载。其他程序仍可能占用显存。
+运行 `python -m unittest discover -s tests` 进行离线测试。服务状态可在 [本机 health](http://127.0.0.1:8912/health) 查看。请结合队列和实际显存占用判断任务状态。
 
 [大炮 AI 主站](https://dapaoai.com/)

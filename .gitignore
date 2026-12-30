@@ -20,3 +20,4 @@ aux/
 .env*
 *.json
 !config.example.json
+!runtime_release.json

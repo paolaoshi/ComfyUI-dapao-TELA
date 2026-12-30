@@ -34,21 +34,38 @@ def _check_upstream():
         raise RuntimeError("官方视频节点已改变视频路径输出，请检查显存释放连线。")
 
 
+def _model_roots():
+    import folder_paths
+    roots = [Path(folder_paths.models_dir)]
+    for category in ("diffusion_models", "text_encoders", "loras", "vae"):
+        try:
+            for raw in folder_paths.get_folder_paths(category):
+                roots.extend([Path(raw), Path(raw).parent])
+        except KeyError:
+            pass
+    return list(dict.fromkeys(str(p.resolve()) for p in roots if p.is_dir()))
+
+
 def _ensure():
     root = _service_dir()
     bridge = Path(__file__).with_name("runtime_manager.py")
-    if not root.is_dir():
-        raise RuntimeError(f"未找到本机 MAGI-2 TELA 运行目录 {root}。请检查安装目录。")
+    from comfy.cli_args import args
+    cmd = [sys.executable, "-s", "-X", "utf8", str(bridge), "--home", str(root),
+           "ensure", "--comfy-port", str(args.port)]
+    if not (root / "dapao-tela.json").exists():
+        for directory in _model_roots():
+            cmd.extend(["--models-root", directory])
+    if not (root / "runtime/bin/tela.exe").is_file():
+        _log.info("[dapao-TELA] 首次运行正在准备固定版本的本机环境，不下载模型。")
     # Keep the launcher, CUDA search paths and process working directory isolated.
     try:
-        r = subprocess.run([sys.executable, "-s", "-X", "utf8", str(bridge), "--home", str(root), "ensure"],
-                           cwd=root, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        r = subprocess.run(cmd, cwd=bridge.parent, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                            stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=105)
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=2400)
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"等待 TELA 服务超时，请查看 {root / 'logs'}。") from exc
     if r.returncode:
-        raise RuntimeError(f"MAGI-2 TELA 启动检查失败\n{r.stdout[-1100:]}")
+        raise RuntimeError(f"MAGI-2 TELA 启动检查失败\n{r.stdout[-3500:]}")
     status = json.loads(r.stdout.strip().splitlines()[-1])
     if status.get("protocol") != 1 or status.get("url") != "http://127.0.0.1:8912" or not status.get("ready"):
         raise RuntimeError("本地 TELA 服务返回了不兼容的管理接口。")

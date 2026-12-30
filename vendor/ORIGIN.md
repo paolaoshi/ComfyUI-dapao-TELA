@@ -1,0 +1,3 @@
+# TELA node provenance
+
+The two Python files in this directory are unmodified copies from [sfumato-ai/tela at 6aba3294](https://github.com/sfumato-ai/tela/tree/6aba3294f172ae2380f6e4bc250ae44f1aacb35d/comfyui). Copyright © 2026 ScrapeGraphAI Inc. (d/b/a Sfumato AI). The [Business Source License 1.1](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.txt) apply to this component. The parent extension conditionally registers three original classes for users who do not have a separate installation. This project is an independent integration.

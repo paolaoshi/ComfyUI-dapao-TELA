@@ -1,0 +1,22 @@
+{
+  "version": "0.6.3",
+  "abi": 5,
+  "release": "v0.2.0",
+  "platform": "windows-x64",
+  "cuda": "13.4",
+  "sm": "120",
+  "upstream": "6aba3294f172ae2380f6e4bc250ae44f1aacb35d",
+  "name": "dapao-tela-magi2-win64-cu134-sm120-r1.zip",
+  "url": "https://github.com/paolaoshi/ComfyUI-dapao-TELA/releases/download/v0.2.0/dapao-tela-magi2-win64-cu134-sm120-r1.zip",
+  "bytes": 111873366,
+  "sha256": "cbb413abca16fd35646a9f0ffa35558b17add181a50185e564beb1ccc7b958da",
+  "files": {
+    "LICENSE": "5240e720645145e6954402270874884196f157c66c2ade168b47352cd67a9db2",
+    "THIRD_PARTY_NOTICES.txt": "9da65738aa000325b458a3bc262fee8b545c5234e911dbf0dd412bbe557566e0",
+    "magi2.patch": "0aa437908d92cd2e756b4aa90b536d63efede7a98e4fa49a14ba9071bb68aa4b",
+    "NOTICE.md": "9d4ff1d8ad62ec4e918068f207dec218d62ff451000092e91c2036ac58442ec3",
+    "bin/tela.exe": "d987b13af51959207f3471ea9cfcd3807ff4bcddad02b849a42b645d4409c140",
+    "bin/tela.dll": "43ba57f5073b4f0a72d3d500fb4b60c722efa7b1a19e0c680830413ba0ee56ec",
+    "bin/tela_w4a4.dll": "73cf995c21763e8f04694bf327d3a63d48d2edf0b86b890c2a095361a7ff3566"
+  }
+}
