@@ -9,6 +9,7 @@ import threading
 
 _lock = threading.Lock()
 _log = logging.getLogger("dapao-TELA")
+_VRAM_MODES = {"自动": "auto", "低显存": "low", "高显存": "high"}
 
 
 def _service_dir():
@@ -46,12 +47,16 @@ def _model_roots():
     return list(dict.fromkeys(str(p.resolve()) for p in roots if p.is_dir()))
 
 
-def _ensure():
+def _ensure(vram_mode="自动", auto_release=True):
+    if vram_mode not in _VRAM_MODES or not isinstance(auto_release, bool):
+        raise ValueError("显存模式请选择自动、低显存或高显存，自动释放显存请使用开关。")
     root = _service_dir()
     bridge = Path(__file__).with_name("runtime_manager.py")
     from comfy.cli_args import args
     cmd = [sys.executable, "-s", "-X", "utf8", str(bridge), "--home", str(root),
-           "ensure", "--comfy-port", str(args.port)]
+           "ensure", "--comfy-port", str(args.port), "--vram-mode", _VRAM_MODES[vram_mode]]
+    if not auto_release:
+        cmd.append("--keep-loaded")
     if not (root / "dapao-tela.json").exists():
         for directory in _model_roots():
             cmd.extend(["--models-root", directory])
@@ -74,25 +79,45 @@ def _ensure():
 
 class DapaoTelaMagi2AutoStart:
     CATEGORY = "dapao-TELA"
-    DESCRIPTION = ("仅在执行这条分支时启动或复用本机 MAGI-2。将 server 同时接到作者的视频和释放节点，"
-                   "将视频路径接到释放节点的 trigger。空闲 45 秒兜底卸载，不联网查更新。")
-    RETURN_TYPES = ("TELA_SERVER",)
-    RETURN_NAMES = ("server",)
+    DESCRIPTION = ("仅执行本分支时启动或复用 MAGI-2。server 接视频节点，释放控制接作者释放节点的 server，"
+                   "视频路径接释放节点的 trigger。关闭自动释放后保留可复用缓存，可能影响其他显存任务。")
+    RETURN_TYPES = ("TELA_SERVER", "TELA_SERVER")
+    RETURN_NAMES = ("server", "释放控制")
     FUNCTION = "start"
 
     @classmethod
     def INPUT_TYPES(cls):
-        return {"required": {}}
+        return {"required": {}, "hidden": {"graph_prompt":"PROMPT", "node_id":"UNIQUE_ID"}, "optional": {
+            "vram_mode": (list(_VRAM_MODES), {
+                "default": "自动", "display_name": "显存模式",
+                "tooltip": "仅调整运行时显存策略，保持所选模型。显存紧张时选低显存，留有余量时可尝试高显存。",
+            }),
+            "auto_release": ("BOOLEAN", {
+                "default": True, "display_name": "自动释放显存", "label_on": "开启", "label_off": "关闭",
+                "tooltip": "将释放控制接到 TelaFreeVRAM 的 server。开启时出片后释放，关闭时跳过释放。引擎解码前仍会回收采样临时显存。",
+            }),
+        }}
 
     @classmethod
-    def IS_CHANGED(cls):
+    def IS_CHANGED(cls, **kwargs):
         # Never start a service during graph inspection or skip a later cold run.
         return float("nan")
 
-    def start(self):
+    def start(self, vram_mode="自动", auto_release=True, graph_prompt=None, node_id=None):
+        if not auto_release and graph_prompt and node_id is not None:
+            for node in graph_prompt.values():
+                owner = node.get("inputs", {}).get("server")
+                if (node.get("class_type") == "TelaFreeVRAM" and isinstance(owner, (list, tuple))
+                        and len(owner) == 2 and str(owner[0]) == str(node_id) and owner[1] == 0):
+                    raise ValueError("这是旧版接线。请把 TelaFreeVRAM 的 server 改接本节点第二个输出「释放控制」，再关闭自动释放。")
         _check_upstream()
         with _lock:
-            state = _ensure()
-        _log.info("[dapao-TELA] MAGI-2 %s PID=%s %s ABI=%s version=%s",
-                  state["action"], state["pid"], state["url"], state["abi"], state["version"])
-        return ({"server_url": state["url"], "model": "", "api_key": ""},)
+            state = _ensure(vram_mode, auto_release)
+        _log.info("[dapao-TELA] MAGI-2 %s PID=%s %s ABI=%s version=%s vram_mode=%s auto_release=%s budget=%s idle_s=%s",
+                  state["action"], state["pid"], state["url"], state["abi"], state["version"],
+                  vram_mode, auto_release, state.get("vram_budget"), state.get("idle_unload_seconds"))
+        server = {"server_url": state["url"], "model": "", "api_key": ""}
+        if not auto_release:
+            from comfy_execution.graph import ExecutionBlocker
+            return server, ExecutionBlocker(None)
+        return server, server

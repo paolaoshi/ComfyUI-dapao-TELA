@@ -164,7 +164,7 @@ def health(port, pid, exe):
         raise WarmingUp("TELA 尚未就绪")
     require(data.get("ok") and data.get("ready"), "TELA 状态异常")
     require(data.get("abi_version") in SUPPORTED_ABIS, "TELA ABI 变更，请先更新兼容适配层。")
-    require(data.get("idle_unload_seconds") == 45 and "vram_loaded" in data,
+    require(data.get("idle_unload_seconds") in (0, 45) and "vram_loaded" in data,
             "本机 TELA 释放策略或状态接口不一致")
     return data
 
@@ -184,6 +184,8 @@ def start(home, cmd, env, port):
             if listening(port):
                 try:
                     data = health(port, proc.pid, cmd[0])
+                    require(data["idle_unload_seconds"] == int(cmd[cmd.index("--idle-unload-seconds") + 1]),
+                            "TELA 未采用请求的自动卸载设置。")
                     return proc, data, dict(pid=proc.pid, log=str(log), params=cmd, started=now.isoformat())
                 except (urllib.error.URLError, TimeoutError, WarmingUp):
                     pass
@@ -196,23 +198,93 @@ def start(home, cmd, env, port):
         raise
 
 
-def ensure(home, record):
+def free_vram_mib():
+    """Query the same physical device used by the local CUDA launcher."""
+    device = (os.environ.get("CUDA_VISIBLE_DEVICES") or "0").split(",")[0].strip()
+    try:
+        output = subprocess.check_output(
+            ["nvidia-smi", "-i", device, "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+            text=True, timeout=6, creationflags=NO_WINDOW, stderr=subprocess.DEVNULL)
+        return max(0, int(output.strip()))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def high_budget(free_mib):
+    # Retain 24 GiB for the sampler, codec workspace and CUDA overhead.
+    return "2gb" if free_mib is None else f"{min(6, max(1, free_mib // 1024 - 24))}gb"
+
+
+def idle_required(data):
+    require(data.get("jobs_queued") == 0 and data.get("jobs_in_progress") == 0,
+            "当前 TELA 有其他任务，请等候。")
+
+
+def only_policy_changed(previous, desired):
+    if not isinstance(previous, list) or len(previous) != len(desired):
+        return False
+    policy = {desired.index(key) + 1 for key in ("--vram-budget", "--idle-unload-seconds")
+              if key in desired}
+    changed = {i for i, (a, b) in enumerate(zip(previous, desired)) if a != b}
+    return bool(changed) and changed <= policy
+
+
+def ensure(home, record, vram_mode="auto", keep_loaded=False):
+    require(vram_mode in {"auto", "low", "high"}, "不支持的显存档位。")
     folder = bin_dir(home, record["name"])
     args, env = paths(home)
     cmd = command(home, folder, PORT, args)
+    idle_seconds = 0 if keep_loaded else 45
+    cmd[cmd.index("--idle-unload-seconds") + 1] = str(idle_seconds)
+    free_mib = free_vram_mib() if vram_mode != "low" else None
+    budget_idx = cmd.index("--vram-budget") + 1 if "--vram-budget" in cmd else None
+    if budget_idx is not None and vram_mode != "auto":
+        cmd[budget_idx] = "1gb" if vram_mode == "low" else high_budget(free_mib)
+    elif budget_idx is not None and free_mib is not None and free_mib < 26 * 1024:
+        # Only downshift the default. Preserve users' explicit custom budgets.
+        if cmd[budget_idx].lower() == "2gb":
+            cmd[budget_idx] = "1gb"
     path = home / "service.json"
-    if listening(PORT):
+    restart = False
+    running = listening(PORT)
+    if running:
         require(path.exists(), "8912 已被占用，找不到本机服务记录。")
         entry = read(path)
         pid = entry["pid"]
+        process = psutil.Process(pid)
         data = health(PORT, pid, cmd[0])
-        require(psutil.Process(pid).cmdline() == cmd and entry["params"] == cmd,
-                "已运行的服务与当前配置不一致，请在空闲时停止旧服务再运行。")
+        previous = entry["params"]
+        require(process.cmdline() == previous, "服务进程与本机托管记录不一致，未切换。")
+        idle_required(data)
+        # Cached pages reduce reported free memory. Keep identical keep-loaded requests
+        # on this server instead of restarting it in response to its own allocation.
+        if (keep_loaded and data.get("vram_loaded") and entry.get("vram_mode") == vram_mode
+                and data.get("idle_unload_seconds") == 0 and budget_idx is not None
+                and only_policy_changed(previous, cmd)
+                and entry.get("base_vram_budget") == args[args.index("--vram-budget") + 1]):
+            cmd[budget_idx] = previous[budget_idx]
+        if previous != cmd:
+            require(only_policy_changed(previous, cmd),
+                    "已运行的服务与当前配置不一致，请在空闲时停止旧服务再运行。")
+            restart = True
         action = "reused"
-    else:
+    if not running or restart:
         require("sha256" in record, "未找到可信引擎记录，请核查来源后用 activate runtime 手动验证。")
         require(fingerprint(folder) == record["sha256"], "运行库有变动，请先进行版本兼容检查。")
+        if restart:
+            # The calling ComfyUI job is active. Only the managed TELA queue must be idle.
+            require(process.is_running() and read(path) == entry and process.cmdline() == previous,
+                    "托管记录或进程已变化，未切换。")
+            latest = health(PORT, pid, cmd[0])
+            require(latest.get("idle_unload_seconds") == int(previous[previous.index("--idle-unload-seconds") + 1]),
+                    "服务释放设置与托管记录不一致，未切换。")
+            idle_required(latest)
+            process.terminate()
+            process.wait(timeout=12)
+            require(not listening(PORT), "旧服务端口仍被占用，请稍后重试。")
         proc, data, entry = start(home, cmd, env, PORT)
+        entry.update(vram_mode=vram_mode,
+                     base_vram_budget=args[args.index("--vram-budget")+1] if budget_idx is not None else None)
         try:
             write(path, entry)
         except BaseException:
@@ -220,9 +292,13 @@ def ensure(home, record):
             proc.wait(timeout=10)
             raise
         pid, action = proc.pid, "started"
-    require(data.get("jobs_queued") == 0 and data.get("jobs_in_progress") == 0, "当前 TELA 有其他任务，请等候。")
+    idle_required(data)
+    require(data.get("idle_unload_seconds", idle_seconds) == idle_seconds, "服务释放设置与请求不一致。")
     return dict(protocol=1, ready=True, action=action, pid=pid, url=url(PORT),
-                version=data["version"], abi=data["abi_version"], runtime=record["name"])
+                version=data["version"], abi=data["abi_version"], runtime=record["name"],
+                vram_mode=vram_mode, vram_budget=cmd[budget_idx] if budget_idx is not None else None,
+                idle_unload_seconds=idle_seconds, auto_release=not keep_loaded, restarted=restart,
+                free_vram_mib=free_mib)
 
 
 def probe(home, name):
@@ -244,10 +320,26 @@ def probe(home, name):
             require(e.code == 400 and "magi2: spark-topk" in message, "候选版未通过 MAGI-2 接口检查 " + message[:240])
         else:
             raise RuntimeError("候选版本未按预期拒绝无效的 Spark 参数，暂不切换。")
+        # Do not infer support from the version string. A bad digest must be
+        # rejected by the V2 parser. The bad top-k also prevents older engines
+        # that ignore extra options from ever starting a render.
+        reference_format = 0
+        try:
+            request(port, "/v1/videos", dict(prompt="compatibility check", frames=250,
+                             size="768x432", steps=6, audio="generate", spark="on",
+                             options=["reference-id=invalid"], **{"spark-topk": 1.2}))
+        except urllib.error.HTTPError as e:
+            message = e.read().decode("utf8", "replace")
+            require(e.code == 400, "候选版本未通过参考接口检查 " + message[:240])
+            if "magi2: expected one lowercase SHA-256 reference-id" in message:
+                reference_format = 2
+        else:
+            raise RuntimeError("参考接口未按预期拒绝不完整的条件，暂不切换。")
         request(port, "/free", {})
         after = health(port, proc.pid, entry["params"][0])
         require(not after["vram_loaded"] and after.get("renders") == 0, "候选版显存释放检查失败")
-        return dict(name=name, version=data["version"], abi=data["abi_version"], sha256=fingerprint(folder))
+        return dict(name=name, version=data["version"], abi=data["abi_version"], sha256=fingerprint(folder),
+                    reference_format=reference_format)
     finally:
         if proc.poll() is None:
             proc.terminate()
@@ -262,6 +354,8 @@ def main():
     parser.add_argument("version", nargs="?")
     parser.add_argument("--models-root", type=Path, action="append", default=[])
     parser.add_argument("--comfy-port", type=int, default=8188)
+    parser.add_argument("--vram-mode", choices=("auto", "low", "high"), default="auto")
+    parser.add_argument("--keep-loaded", action="store_true")
     args = parser.parse_args()
     if args.command == "ensure":
         args.home.mkdir(parents=True, exist_ok=True)
@@ -279,7 +373,7 @@ def main():
         state = read(index) if index.exists() else {"active": {"name": "runtime"}}
         current = state["active"]
         if args.command == "ensure":
-            result = ensure(home, current)
+            result = ensure(home, current, vram_mode=args.vram_mode, keep_loaded=args.keep_loaded)
         elif args.command == "stop":
             require(listening(PORT), "TELA 未运行。")
             pid = read(home / "service.json")["pid"]

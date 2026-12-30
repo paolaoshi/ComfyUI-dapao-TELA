@@ -1,9 +1,13 @@
 """ComfyUI-dapao-TELA. No downloads, CUDA work or server startup on import."""
 from .magi2 import DapaoTelaMagi2AutoStart
 
+from .media import DapaoTelaMagi2Media
+
 WEB_DIRECTORY = "./web"
-NODE_CLASS_MAPPINGS = {"DapaoTelaMagi2AutoStart": DapaoTelaMagi2AutoStart}
+NODE_CLASS_MAPPINGS = {"DapaoTelaMagi2AutoStart": DapaoTelaMagi2AutoStart,
+                       "DapaoTelaMagi2Media": DapaoTelaMagi2Media}
 NODE_DISPLAY_NAME_MAPPINGS = {
+    "DapaoTelaMagi2Media": "dapao-TELA · MAGI-2 模式与素材@炮老师的小课堂",
     "DapaoTelaMagi2AutoStart": "dapao-TELA · MAGI-2 自动启动@炮老师的小课堂",
 }
 

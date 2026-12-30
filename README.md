@@ -1,6 +1,6 @@
 # ComfyUI-dapao-TELA
 
-**Windows RTX 50 系 · MAGI-2 本机自动安装版**。在正常使用 NVIDIA 显卡的 ComfyUI 中安装插件，按下表放好模型，运行整张工作流即可。第一次会准备运行库、查找模型、按需转换两份 VAE 并生成本机配置。后续只检查本地文件。运行结束由作者节点释放显存。
+**Windows RTX 50 系 · MAGI-2 本机自动安装版**。在正常使用 NVIDIA 显卡的 ComfyUI 中安装插件，按下表放好模型，运行整张工作流即可。第一次会准备运行库、查找模型、按需转换两份 VAE 并生成本机配置。后续只检查本地文件。默认在运行结束后由作者节点释放显存。
 
 > **许可与来源**　这是独立社区适配。随插件提供的 [原版 TELA 节点](vendor/ORIGIN.md) 以及独立下载的 [引擎](https://github.com/paolaoshi/ComfyUI-dapao-TELA/releases/tag/v0.2.0) 适用 [Business Source License 1.1 全文](vendor/LICENSE) 与 [第三方声明](vendor/THIRD_PARTY_NOTICES.txt)。请先阅读生产使用条件和限制。模型、CUDA 和媒体工具各自遵循原许可。发布包不含模型，也不代用户接受其他软件的协议。
 
@@ -44,7 +44,7 @@ python -m pip install -r ./ComfyUI-dapao-TELA/requirements.txt
 | 从这里接出 | 接到这里 | 作用 |
 |---|---|---|
 | dapao-TELA 的 server | TelaVideoRender 的 server | 自动启动或复用本机服务 |
-| 同一个 server | TelaFreeVRAM 的 server | 指定释放同一服务 |
+| dapao-TELA 的 **释放控制** | TelaFreeVRAM 的 server | 勾选自动释放时才传递服务 |
 | TelaVideoRender 的 video_path | TelaFreeVRAM 的 trigger | 等视频保存完成再释放 |
 | TelaVideoRender 的 video_path | PreviewAny 的 source | 显示原片路径 |
 | TelaFreeVRAM 的 status_json | 另一个 PreviewAny 的 source | 查看释放回执 |
@@ -53,7 +53,30 @@ python -m pip install -r ./ComfyUI-dapao-TELA/requirements.txt
 
 服务固定只监听本机 127.0.0.1 的 8912 端口。两个作者节点的 server_url 可以填写 `http://127.0.0.1:8912`，连接 server 会优先使用自动提供的地址。保留 model 空白、audio 为 generate、seconds 为 0，使用上表 LoRA 时设 steps 为 6。25 fps 下 250 帧为 10 秒，宽高对齐 16 的倍数。output_path 留空时作者节点将文件保存到系统临时目录，保留作品请另存或指定新的完整 MP4 输出路径。
 
-点击 **Run（运行）** 执行整张工作流。只运行选中的生成节点可能跳过显存释放。正常完成后作者节点会调用 /free，服务进程保留供下次使用。失败或中断时引擎在实际空闲 45 秒后尝试自动卸载，停止前端轮询不保证立即中止后台计算。切换其他分支时一起停用此分支的所有输出节点。当前验证的条件为纯文生和单图首帧，作者通用节点上的其他控件不代表 MAGI-2 已支持相应模式。
+点击 **Run（运行）** 执行整张工作流。只运行选中的生成节点可能跳过显存释放。默认正常完成后作者节点会调用 /free，服务进程保留供下次使用。开启自动释放时，失败或中断后引擎会在实际空闲 45 秒后尝试自动卸载，停止前端轮询不保证立即中止后台计算。切换其他分支时一起停用此分支的所有输出节点。上述基础接线适用于文生和单图首帧，更多条件见下方多模态接线。
+
+## 显存模式与释放
+
+- 自动按本机配置启动。默认权重预算 2 GB，检测到空闲显存低于 26 GiB 时，默认值降到 1 GB。低显存固定 1 GB。高显存按空闲 GiB 减 24 后取 1 到 6 GB，读数不可用时选 2 GB。预算控制权重常驻，不能作为整卡峰值。工作区会随着尺寸、时长、参考数量增加。先试 512×288、4 秒和四步，再决定是否加大。
+- 自动释放默认开启。关闭时必须把释放节点接到第二个输出「释放控制」，避免旧工作流继续卸载。关闭会跳过释放节点及其下游，不再启用 45 秒空闲卸载。计算结束后引擎可能已经为了视频解码腾出大块内存，保留的是可复用状态。需要手动释放时可将作者释放节点直接指向本机服务。
+- 切档先核验服务进程、参数和任务队列。只在本地托管实例空闲时按需重启 TELA。其他服务、错误指纹、忙碌实例会返回明确错误。
+
+## 多模态接线
+
+版本要求为支持本机 V2 条件接口的适配引擎。公开 v0.2.0 版只支持基础接线。多模态和固定音轨还需要启用 [作者 MAGI-2-ComfyUI 编码节点](https://github.com/alisson-anjos/MAGI-2-ComfyUI)，保留上表 Qwen 和分词器、原始 Wan2.2_VAE.pth、ear_vae/pretrained_weight/ear_vae_44k.pyt 和音频统计文件。只有转换后的 VAE 时，请先补原始文件。该分支只调用编码器，视频采样仍由 TELA W4A8 完成。版本不匹配时明确停止。
+
+在基础接线上加入 **dapao-TELA · MAGI-2 模式与素材@炮老师的小课堂**。原来接到生成节点的高级选项和首帧改接到此节点，或在节点内上传首帧。
+
+| 来源 | 目标 |
+|---|---|
+| 自动启动的 server | 模式与素材的 server 和 TelaVideoRender 的 server |
+| TelaAdvancedOptions 的 advanced | 模式与素材的 advanced |
+| 模式与素材的首帧、高级选项、提示词、尺寸、帧数 | TelaVideoRender 的 ref_image、advanced、prompt、size、frames |
+| 模式与素材的实际素材 | PreviewAny 的 source |
+
+选择文生、首帧、多模态或首帧＋多模态。多模态里的单图只作参考。按列表启用顺序填写 ref_1、ref_2 等，首帧和引导音轨单列。参考视频可以静音、用视频原声或用另一条音频做参考。独立声音拥有自己的编号，默认重新生成。锁定整轨会裁切或补静音，前段原声＋续声会在接缝处约 23 毫秒淡化，后段由模型生成。锁声属于适配功能。
+
+[公开推理参考格式与上限](https://github.com/SandAI-org/MAGI-2#references) 为 50 张参考图、10 段参考视频和 10 段独立音频，视频与独立音频各类总长分别不超过 60 秒，每段 2 到 30 秒。视频配对音轨不单独编号。目标、文本与参考条件总行数受引擎 262143 行及实际可用显存限制。无法保证一台机器能跑满所有素材。请勿分享包含私人素材的工作流、日志或本机 conditions 缓存。
 
 ## 本地目录与离线安装
 
