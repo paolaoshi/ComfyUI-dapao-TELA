@@ -1,0 +1,310 @@
+"""Offline MAGI-2 TELA server lifecycle. Runs outside ComfyUI's Python process."""
+from __future__ import annotations
+
+import argparse
+from contextlib import contextmanager
+from datetime import datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+import psutil
+
+PORT = 8912
+SUPPORTED_ABIS = {5}
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def write(path, data):
+    tmp = path.with_suffix(".new")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def url(port):
+    return f"http://127.0.0.1:{port}"
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        raise RuntimeError("拒绝本地服务重定向")
+
+
+def request(port, route, data=None):
+    payload = None if data is None else json.dumps(data).encode()
+    req = urllib.request.Request(url(port) + route, data=payload, headers={"Content-Type": "application/json"})
+    client = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    with client.open(req, timeout=5) as resp:
+        return json.load(resp)
+
+
+def listening(port):
+    with socket.socket() as sock:
+        sock.settimeout(1)
+        return sock.connect_ex(("127.0.0.1", port)) == 0
+
+
+@contextmanager
+def lock(home):
+    # Windows releases this lock if the launcher dies.
+    import msvcrt
+    with (home / ".dapao-tela.lock").open("a+b") as f:
+        f.seek(0)
+        try:
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as e:
+            raise RuntimeError("另一项 TELA 启动或升级正在进行，请稍后重试。") from e
+        try:
+            yield
+        finally:
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def bin_dir(home, version):
+    require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}", version), "无效的本地版本名")
+    directory = home / "runtime" if version == "runtime" else home / "versions" / version
+    folder = (directory / "bin").resolve()
+    require(folder.is_relative_to(home), "版本目录超出本机运行目录")
+    require((folder / "tela.exe").is_file(), f"找不到 {folder / 'tela.exe'}")
+    return folder
+
+
+def fingerprint(folder):
+    files = [folder / "tela.exe", *sorted(folder.glob("*.dll"))]
+    hashes = {}
+    for f in files:
+        with f.open("rb") as stream:
+            hashes[f.name] = hashlib.file_digest(stream, "sha256").hexdigest()
+    return hashes
+
+
+def paths(home):
+    path = home / "dapao-tela.json"
+    require(path.is_file(), f"缺少 {path}，请按节点仓库的 config.example.json 配置本机模型。")
+    cfg = read(path)
+    require(cfg.get("schema") == 1, "本地配置版本不兼容")
+    def resolve(value):
+        return (home / os.path.expandvars(value)).resolve()
+    model = resolve(cfg["checkpoint"])
+    require(model.is_file(), f"主模型索引不存在 {model}")
+    if model.name.endswith(".index.json"):
+        for name in set(read(model)["weight_map"].values()):
+            shard = model.parent / name
+            require(shard.is_file() and shard.stat().st_size > 0, f"缺少主模型分片 {name}")
+    manifest = home / "modelscope_plan.json"
+    if manifest.exists() and model == home / "models/w4a8_sharded/model.safetensors.index.json":
+        for item in read(manifest):
+            f = home / "models" / item["dst"]
+            require(f.is_file() and f.stat().st_size == item["size"], f"分片大小异常 {f.name}")
+    options = ["--checkpoint", model.as_posix()]
+    for key in ("text-encoder", "tokenizer", "video-vae", "turbo-vae", "audio-vae", "audio-latent-stats"):
+        file = resolve(cfg[key])
+        require(file.is_file(), f"找不到 {key} 文件 {file}")
+        options.extend(["--" + key, file.as_posix()])
+    options.extend(["--vram-budget", cfg["vram_budget"], "--ram-budget", cfg["ram_budget"]])
+    if cfg.get("lora"):
+        file = resolve(cfg["lora"])
+        require(file.is_file(), f"找不到 LoRA {file}")
+        options.extend(["--lora", file.as_posix() + ":" + str(float(cfg.get("lora_strength", 1))) + ":branch"])
+    options.extend(["--spark", "on", "--spark-topk", "0.25", "--fps", "25",
+                    "--steps", "6", "--pix-fmt", "yuv420p"])
+    env = os.environ.copy()
+    if cfg.get("cuda_bin"):
+        cuda = resolve(cfg["cuda_bin"])
+        require(cuda.is_dir(), f"CUDA 运行目录不存在 {cuda}")
+        env["PATH"] = os.pathsep.join([str(cuda / "x64"), str(cuda), env["PATH"]])
+    env.update(TELA_OFFLINE="1", TELA_CACHE=str(home / "cache"), NO_PROXY="127.0.0.1,localhost")
+    return options, env
+
+
+def command(home, folder, port, options):
+    work = home / ("jobs" if port == PORT else "compat-test")
+    return [str(folder / "tela.exe"), "serve", "--listen", f"127.0.0.1:{port}",
+            "--work-dir", str(work), "--models", str(home / "models"),
+            "--start-free", "--offline", "--no-preload-codecs", "--idle-unload-seconds", "45",
+            "--max-queue", "2", "--job-ttl-s", "1800", *options]
+
+
+class WarmingUp(RuntimeError):
+    pass
+
+
+def health(port, pid, exe):
+    process = psutil.Process(pid)
+    require(Path(process.exe()).samefile(exe), "端口进程不是指定的 TELA 程序。")
+    require(any(c.laddr.ip == "127.0.0.1" and c.laddr.port == port and c.status == "LISTEN"
+                for c in process.net_connections(kind="tcp")), f"{port} 端口不属于当前 TELA 实例。")
+    data = request(port, "/health")
+    if data.get("ready") is False:
+        raise WarmingUp("TELA 尚未就绪")
+    require(data.get("ok") and data.get("ready"), "TELA 状态异常")
+    require(data.get("abi_version") in SUPPORTED_ABIS, "TELA ABI 变更，请先更新兼容适配层。")
+    require(data.get("idle_unload_seconds") == 45 and "vram_loaded" in data,
+            "本机 TELA 释放策略或状态接口不一致")
+    return data
+
+
+def start(home, cmd, env, port):
+    now = datetime.now().astimezone()
+    (home / "logs").mkdir(exist_ok=True)
+    Path(cmd[cmd.index("--work-dir") + 1]).mkdir(exist_ok=True)
+    log = home / "logs" / (f"tela_{port}_" + now.strftime("%Y%m%d_%H%M%S_%f") + ".log")
+    with log.open("xb") as out:
+        proc = subprocess.Popen(cmd, cwd=home, env=env, creationflags=NO_WINDOW,
+                                stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
+    try:
+        deadline = time.monotonic() + 65
+        while time.monotonic() < deadline:
+            require(proc.poll() is None, f"TELA 启动失败，请查看 {log}")
+            if listening(port):
+                try:
+                    data = health(port, proc.pid, cmd[0])
+                    return proc, data, dict(pid=proc.pid, log=str(log), params=cmd, started=now.isoformat())
+                except (urllib.error.URLError, TimeoutError, WarmingUp):
+                    pass
+            time.sleep(0.3)
+        raise RuntimeError(f"等待 TELA 就绪超时，请查看 {log}")
+    except BaseException:
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait(timeout=10)
+        raise
+
+
+def ensure(home, record):
+    folder = bin_dir(home, record["name"])
+    args, env = paths(home)
+    cmd = command(home, folder, PORT, args)
+    path = home / "service.json"
+    if listening(PORT):
+        require(path.exists(), "8912 已被占用，找不到本机服务记录。")
+        entry = read(path)
+        pid = entry["pid"]
+        data = health(PORT, pid, cmd[0])
+        require(psutil.Process(pid).cmdline() == cmd and entry["params"] == cmd,
+                "已运行的服务与当前配置不一致，请在空闲时停止旧服务再运行。")
+        action = "reused"
+    else:
+        if "sha256" in record:
+            require(fingerprint(folder) == record["sha256"], "运行库有变动，请先进行版本兼容检查。")
+        proc, data, entry = start(home, cmd, env, PORT)
+        try:
+            write(path, entry)
+        except BaseException:
+            proc.terminate()
+            proc.wait(timeout=10)
+            raise
+        pid, action = proc.pid, "started"
+    require(data.get("jobs_queued") == 0 and data.get("jobs_in_progress") == 0, "当前 TELA 有其他任务，请等候。")
+    return dict(protocol=1, ready=True, action=action, pid=pid, url=url(PORT),
+                version=data["version"], abi=data["abi_version"], runtime=record["name"])
+
+
+def probe(home, name):
+    """Test a separately installed, trusted local build without generating a clip."""
+    folder = bin_dir(home, name)
+    args, env = paths(home)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    proc, data, entry = start(home, command(home, folder, port, args), env, port)
+    try:
+        require(data.get("renders") == 0 and not data["vram_loaded"], "候选版本未按需加载")
+        try:
+            # This invalid value must be rejected during MAGI-2 parameter validation.
+            request(port, "/v1/videos", dict(prompt="compatibility check", frames=250,
+                             size="768x432", steps=6, audio="generate", spark="on", **{"spark-topk": 1.2}))
+        except urllib.error.HTTPError as e:
+            message = e.read().decode("utf8", "replace")
+            require(e.code == 400 and "magi2: spark-topk" in message, "候选版未通过 MAGI-2 接口检查 " + message[:240])
+        else:
+            raise RuntimeError("候选版本未按预期拒绝无效的 Spark 参数，暂不切换。")
+        request(port, "/free", {})
+        after = health(port, proc.pid, entry["params"][0])
+        require(not after["vram_loaded"] and after.get("renders") == 0, "候选版显存释放检查失败")
+        return dict(name=name, version=data["version"], abi=data["abi_version"], sha256=fingerprint(folder))
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait(timeout=10)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--home", type=Path, default=Path(os.environ.get("DAPAO_TELA_MAGI2_HOME",
+                        str(Path(__file__).resolve().parents[3] / "MAGI2_Tela_Lab"))))
+    parser.add_argument("command", choices=["ensure", "check", "activate", "rollback", "stop"])
+    parser.add_argument("version", nargs="?")
+    args = parser.parse_args()
+    home = args.home.resolve(strict=True)
+    with lock(home):
+        index = home / "active_runtime.json"
+        state = read(index) if index.exists() else {"active": {"name": "runtime"}}
+        current = state["active"]
+        if args.command == "ensure":
+            result = ensure(home, current)
+        elif args.command == "stop":
+            require(listening(PORT), "TELA 未运行。")
+            pid = read(home / "service.json")["pid"]
+            data = health(PORT, pid, bin_dir(home, current["name"]) / "tela.exe")
+            require(not data["jobs_queued"] and not data["jobs_in_progress"], "TELA 有任务，未停止。")
+            try:
+                comfy_port = int(read(home / "dapao-tela.json").get("comfy_port", 8188))
+                require(0 < comfy_port < 65536, "请检查配置中 comfy_port 端口。")
+                queue = request(comfy_port, "/queue")
+                require(not queue["queue_running"] and not queue["queue_pending"], "ComfyUI 有任务，未停止。")
+            except urllib.error.URLError as e:
+                if not isinstance(e.reason, ConnectionRefusedError):
+                    raise
+            proc = psutil.Process(pid)
+            require(proc.cmdline() == read(home / "service.json")["params"], "服务进程已变化。")
+            latest = health(PORT, pid, bin_dir(home, current["name"]) / "tela.exe")
+            require(not latest["jobs_queued"] and not latest["jobs_in_progress"], "有新任务，未停止。")
+            proc.terminate()
+            proc.wait(timeout=12)
+            result = dict(stopped=pid)
+        else:
+            if args.command != "check":
+                require(not listening(PORT), "请先在空闲时关闭本机 TELA 再切换版本。")
+            if args.command == "rollback":
+                require("previous" in state, "没有可回退的旧版本。")
+                name = state["previous"]["name"]
+                require(fingerprint(bin_dir(home, name)) == state["previous"].get("sha256"),
+                        "旧版文件校验不匹配，停止回退。")
+            else:
+                name = args.version or current["name"]
+            result = probe(home, name)
+            if args.command != "check":
+                if args.command == "rollback" and "sha256" in state["previous"]:
+                    require(result["sha256"] == state["previous"]["sha256"], "旧版本文件已更改，停止回退。")
+                if name != current["name"] and "sha256" not in current:
+                    current["sha256"] = fingerprint(bin_dir(home, current["name"]))
+                previous = current if name != current["name"] else state.get("previous")
+                write(index, {"active": result, **({"previous": previous} if previous else {})})
+    print(json.dumps(result, ensure_ascii=False), flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        print(f"dapao-TELA: {exc}", file=sys.stderr)
+        sys.exit(1)
