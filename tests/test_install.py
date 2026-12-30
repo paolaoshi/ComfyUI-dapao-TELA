@@ -99,11 +99,11 @@ class InstallerTests(unittest.TestCase):
             pkg=importlib.util.module_from_spec(spec)
             with patch.dict(sys.modules,{"nodes":fake,"dapao_test_pack":pkg}):
                 spec.loader.exec_module(pkg)
-                self.assertEqual(set(pkg.NODE_CLASS_MAPPINGS), names-present|{"DapaoTelaMagi2AutoStart","DapaoTelaMagi2Media"})
+                self.assertEqual(set(pkg.NODE_CLASS_MAPPINGS), names-present|{"DapaoTelaMagi2AutoStart","DapaoTelaMagi2Media","DapaoTelaMagi2Spark"})
                 if "TelaVideoRender" not in present:
                     video=pkg.NODE_CLASS_MAPPINGS["TelaVideoRender"]
                     self.assertEqual(video.INPUT_TYPES()["optional"]["server"][0],"TELA_SERVER")
-                for key in ("DapaoTelaMagi2AutoStart", "DapaoTelaMagi2Media"):
+                for key in ("DapaoTelaMagi2AutoStart", "DapaoTelaMagi2Media", "DapaoTelaMagi2Spark"):
                     self.assertIn("@炮老师的小课堂",pkg.NODE_DISPLAY_NAME_MAPPINGS[key])
 
 

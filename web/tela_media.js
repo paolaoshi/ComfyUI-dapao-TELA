@@ -158,7 +158,10 @@ function mount(node){
   mutate(()=>{
    const alt=a.other;delete a.other;
    const snap={...a,prompt:val('prompt'),mode:val('mode'),track:val('track')};
-   const state=alt?.page===next?{...alt}:{version:1,page:next,items:[],first:'',guide:'',prompt:val('prompt')||'',mode:AUTO,track:TRACK[0]};
+   // Carry plain text to a new page only when it doesn't contain source-bound references.
+   const oldText=val('prompt')||'';
+   const draft=oldText.match(tagRE)?'':oldText;
+   const state=alt?.page===next?{...alt}:{version:1,page:next,items:[],first:'',guide:'',prompt:draft,mode:AUTO,track:TRACK[0]};
    set('prompt',state.prompt||'');set('mode',state.mode||AUTO);set('track',state.track||TRACK[0]);
    delete state.prompt;delete state.mode;delete state.track;
    set('assets',JSON.stringify({...state,other:snap}));caret=null;

@@ -115,3 +115,7 @@ python runtime_manager.py activate test1
 运行 `python -m unittest discover -s tests` 进行离线测试。服务状态可在 [本机 health](http://127.0.0.1:8912/health) 查看。请结合队列和实际显存占用判断任务状态。
 
 [大炮 AI 主站](https://dapaoai.com/)
+
+## 独立 Spark 开关
+
+将 **dapao-TELA · Spark 开关@炮老师的小课堂** 的输出接到 **TelaAdvancedOptions** 的 spark。点击开关可以直接在 on 与 off 间切换，原始高级选项的 spark_topk 保留不变。开启时按保留比例执行稀疏注意力，关闭时执行完整注意力。无需更换主模型和 LoRA。要比较出片质量，请固定种子和素材，只切开关。旧工作流未接该节点时仍按原有选项执行。
