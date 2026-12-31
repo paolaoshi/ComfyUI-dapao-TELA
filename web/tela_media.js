@@ -44,8 +44,37 @@ function button(text, fn, cls="", title=""){
     b.onclick=ev=>{ev.preventDefault();ev.stopPropagation();fn(ev);};
     return b;
 }
-const css=":host{display:block;box-sizing:border-box;height:100%;min-width:0;color:#d4e2eb;color-scheme:dark;font:13px/1.45 \"Microsoft YaHei UI\",\"Microsoft YaHei\",sans-serif;--blue:#20bce5;--edge:#344752;--soft:#94aab9;--bg:#111b25;--focus:#15374a;overscroll-behavior:contain}\n*{box-sizing:border-box;scrollbar-color:#475868 transparent;scrollbar-width:thin}\nmain{height:100%;min-height:0;display:flex;gap:8px;flex-direction:column;padding:5px 1px 1px}\nbutton,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button{background:transparent;border:0;padding:4px 8px;border-radius:5px;white-space:nowrap}\nbutton:hover,button:focus-visible{color:#fff;background:#2d4558}button:disabled{opacity:.48;cursor:default}\ninput,select{min-width:0;border-radius:5px;border:1px solid #42505c;background:#121d26;padding:4px 6px}\nbutton:focus-visible,select:focus-visible,input:focus-visible,.editor:focus,.drop:focus-visible{outline:1px solid var(--blue);outline-offset:-1px}\n[hidden]{display:none!important}\n.top,.footer,.row,.caption{display:flex;align-items:center;gap:7px}\n.top,.footer,.caption{justify-content:space-between}\n.top{color:var(--blue);font-size:13px;min-height:24px}\n.top b{font-weight:600;display:inline-flex;align-items:center;gap:7px}\n.top b:before{content:\"\";width:6px;height:6px;background:var(--blue);border-radius:50%}\nsmall,.footer,.caption{color:var(--soft);font-size:12px}\nnav{display:flex;border:1px solid #384e5f;border-radius:8px;background:#142030;overflow:hidden;min-height:34px}\nnav button{flex:1;border-radius:0;font-size:14px;font-weight:600;transition:background .13s}\nnav button.on,.primary{background:#13abd5;color:#062230;font-weight:650}\nnav button.on:hover,.primary:hover{background:#36c4e9;color:#03202b}\n.depot{display:grid;gap:7px;padding:7px;background:var(--bg);border-radius:8px;border:1px solid var(--edge)}\n.duo{display:grid;grid-template-columns:1fr 1fr;gap:7px}\n.drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;border:1px dashed #3b5567;border-radius:6px;background:#101a24;color:#dceaf6;outline:0;cursor:pointer;position:relative;min-height:118px}\n.drop:hover,.drop.over,.depot.over{border-color:var(--blue);background:var(--focus)}\n.drop b{font-weight:580}.drop .icon{display:flex;align-items:center;color:var(--blue)}\n.drop svg{width:21px;height:21px}\n.drop small{font-size:12px;color:#92aabc}\n.drop.wide{align-items:flex-start;padding:14px 19px;min-height:108px}\n.drop.wide .row{font-weight:600}\n.drop.mini{min-height:99px}.drop.mini svg{width:17px}\n.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(106px,1fr));gap:7px;max-height:231px;overflow:auto}\n.card{position:relative;min-width:0;border:1px solid #405161;background:#0c141c;border-radius:6px;overflow:hidden;display:flex;flex-direction:column}\n.card:hover,.card:focus-within{border-color:#59bcda}\n.card.disabled{border-style:dashed;opacity:.57}\n.card .media{padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;width:100%;height:82px;overflow:hidden;color:#c7dfef}\n.duo .card .media{height:109px}\n.media img,.media video{width:100%;height:100%;object-fit:cover;object-position:center;pointer-events:none}.card:hover .media img,.card:hover .media video,.media:focus-visible img,.media:focus-visible video{object-fit:contain}.card:hover .media{background:#0a121a}.depot.over{outline:2px solid #45d8ec;outline-offset:-3px}\n.media audio{display:none}\n.media .wave{font-size:24px;letter-spacing:3px;line-height:1.3;color:var(--blue)}\n.media .badge,.media .duration{position:absolute;font-size:11px;padding:2px 5px;background:#08131fd9;color:#cceefb;border-radius:4px;line-height:1.3}\n.media .badge{top:4px;left:4px}.media .duration{right:4px;bottom:4px}\n.media .badge.cyan{color:#55d8fc}\n.tools{display:none;position:absolute;z-index:2;right:3px;top:3px;gap:2px;max-width:100%;background:#0a1727ee;border-radius:5px}\n.card:hover .tools,.card:focus-within .tools{display:flex}\n.tools button{padding:2px 5px;font-size:15px;min-width:22px}\n.name{width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;background:#192937;padding:4px 6px;font-size:11px;color:#c1d3de;border-radius:0;min-height:25px}\n.name:hover{background:#2e4758}\n.audioRow{display:flex;justify-content:space-between;align-items:center;gap:4px;height:27px}\n.audioRow span{color:#9bbacf;font-size:12px}\n.audioRow select{max-width:65%;padding:2px 4px;font-size:12px;background:#182935}\n.copy{display:flex;flex-direction:column;min-height:114px;flex:1;border-radius:7px;background:#1b2936;border:1px solid #314454;overflow:hidden}\n.copy:focus-within{border-color:#278cb0}\n.caption{padding:7px 11px 3px;color:#93b3c7}\n.caption strong{color:#cfdeeb;font-size:13px}\n.editor{font:14px/1.74 \"Microsoft YaHei UI\",\"Microsoft YaHei\",sans-serif;min-height:62px;flex:1;overflow:auto;padding:8px 12px 12px;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text;user-select:text;-webkit-user-select:text;color:#ebf0f4;caret-color:#53d8ff}\n.editor:empty:before{content:attr(data-hint);color:#7892a5;pointer-events:none;white-space:pre-line}\n.editor:focus{outline:none}\n.chip{display:inline-flex;vertical-align:middle;align-items:center;gap:4px;font-size:12px;line-height:20px;padding:1px 5px;border-radius:5px;border:1px solid #357497;background:#16425d;color:#95e4ff;cursor:pointer}\n.chip img,.chip video{height:20px;width:26px;object-fit:cover;border-radius:3px}\n.missing,.warn{color:#ffbf88}\n.footer{min-height:28px;gap:5px}.footer span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.link{color:#9cd8ed}\ndialog{z-index:10000;border:1px solid #435968;border-radius:13px;background:#13202d;color:#e0eaf0;width:min(690px,90vw);max-height:90vh;padding:18px;overflow:auto;box-shadow:0 14px 70px #000a}\ndialog::backdrop{background:#05090ebd}\ndialog h3{margin:0;font-size:16px}dialog .head{margin-bottom:14px;justify-content:space-between}dialog .head strong{max-width:90%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}\ndialog .buttons{justify-content:flex-end;flex-wrap:wrap;margin-top:14px}dialog .buttons button{padding:7px 14px}\ndialog .box{border:1px solid #324956;border-radius:8px;background:#0e1822;padding:10px;margin-top:12px}\ndialog .choice{display:grid;grid-template-columns:112px minmax(0,1fr);row-gap:9px;align-items:center;margin:10px 0}\ndialog .choice span{color:#a7bfd0}\ndialog .preview{background:#080e14;display:block;max-width:100%;max-height:39vh;margin:0 auto;border-radius:6px}\ndialog audio{width:100%}\ndialog .strip{margin:14px 0 5px;display:block;width:100%;height:115px;background:#0c151e;border-radius:6px;touch-action:none;cursor:crosshair;outline:none}\ndialog .marks{display:flex;justify-content:space-between;color:#8fa7bd;font-size:12px}\ndialog .times{margin:10px 0;display:flex;flex-wrap:wrap;align-items:center;gap:8px}\ndialog .times input{width:100px;font-variant-numeric:tabular-nums}dialog button.btn{border:1px solid #375266;background:#203546}dialog button.btn:hover{background:#30516a}\ndialog .danger:hover{background:#712d39}\ndialog .msg{min-height:18px}\n@media (pointer:coarse){.tools{display:flex}}\n.miniWave{width:91%;height:40px;pointer-events:none}\n";
+const css=":host{display:block;box-sizing:border-box;height:100%;min-width:0;color:#d4e2eb;color-scheme:dark;font:13px/1.45 \"Microsoft YaHei UI\",\"Microsoft YaHei\",sans-serif;--blue:#20bce5;--edge:#344752;--soft:#94aab9;--bg:#111b25;--focus:#15374a;overscroll-behavior:contain}\n*{box-sizing:border-box;scrollbar-color:#475868 transparent;scrollbar-width:thin}\nmain{height:100%;min-height:0;display:flex;gap:8px;flex-direction:column;padding:5px 1px 1px}\nbutton,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button{background:transparent;border:0;padding:4px 8px;border-radius:5px;white-space:nowrap}\nbutton:hover,button:focus-visible{color:#fff;background:#2d4558}button:disabled{opacity:.48;cursor:default}\ninput,select{min-width:0;border-radius:5px;border:1px solid #42505c;background:#121d26;padding:4px 6px}\nbutton:focus-visible,select:focus-visible,input:focus-visible,.editor:focus,.drop:focus-visible{outline:1px solid var(--blue);outline-offset:-1px}\n[hidden]{display:none!important}\n.top,.footer,.row,.caption{display:flex;align-items:center;gap:7px}\n.top,.footer,.caption{justify-content:space-between}\n.top{color:var(--blue);font-size:13px;min-height:24px}\n.top b{font-weight:600;display:inline-flex;align-items:center;gap:7px}\n.top b:before{content:\"\";width:6px;height:6px;background:var(--blue);border-radius:50%}\nsmall,.footer,.caption{color:var(--soft);font-size:12px}\nnav{display:flex;border:1px solid #384e5f;border-radius:8px;background:#142030;overflow:hidden;min-height:34px}\nnav button{flex:1;border-radius:0;font-size:14px;font-weight:600;transition:background .13s}\nnav button.on,nav button.on:hover{color:#90daeb;background:#172936;box-shadow:inset 0 -2px #56a7bb}\n.primary{background:#13abd5;color:#062230;font-weight:650}\n.primary:hover{background:#36c4e9;color:#03202b}\n.depot{display:grid;gap:7px;padding:7px;background:var(--bg);border-radius:8px;border:1px solid var(--edge)}\n.duo{display:grid;grid-template-columns:1fr 1fr;gap:7px}\n.drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;border:1px dashed #3b5567;border-radius:6px;background:#101a24;color:#dceaf6;outline:0;cursor:pointer;position:relative;min-height:118px}\n.drop:hover,.drop.over,.depot.over{border-color:var(--blue);background:var(--focus)}\n.drop b{font-weight:580}.drop .icon{display:flex;align-items:center;color:var(--blue)}\n.drop svg{width:21px;height:21px}\n.drop small{font-size:12px;color:#92aabc}\n.drop.wide{align-items:flex-start;padding:14px 19px;min-height:108px}\n.drop.wide .row{font-weight:600}\n.drop.mini{min-height:99px}.drop.mini svg{width:17px}\n.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(106px,1fr));gap:7px;max-height:231px;overflow:auto}\n.card{position:relative;min-width:0;border:1px solid #405161;background:#0c141c;border-radius:6px;overflow:hidden;display:flex;flex-direction:column}\n.card:hover,.card:focus-within{border-color:#59bcda}\n.card.disabled{border-style:dashed;opacity:.57}\n.card .media{padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;width:100%;height:82px;overflow:hidden;color:#c7dfef}\n.duo .card .media{height:109px}\n.media img,.media video{width:100%;height:100%;object-fit:cover;object-position:center;pointer-events:none}.card:hover .media img,.card:hover .media video,.media:focus-visible img,.media:focus-visible video{object-fit:contain}.card:hover .media{background:#0a121a}.depot.over{outline:2px solid #45d8ec;outline-offset:-3px}\n.media audio{display:none}\n.media .wave{font-size:24px;letter-spacing:3px;line-height:1.3;color:var(--blue)}\n.media .badge,.media .duration{position:absolute;font-size:11px;padding:2px 5px;background:#08131fd9;color:#cceefb;border-radius:4px;line-height:1.3}\n.media .badge{top:4px;left:4px}.media .duration{right:4px;bottom:4px}\n.media .badge.cyan{color:#55d8fc}\n.tools{display:none;position:absolute;z-index:2;right:3px;top:3px;gap:2px;max-width:100%;background:#0a1727ee;border-radius:5px}\n.card:hover .tools,.card:focus-within .tools{display:flex}\n.tools button{padding:2px 5px;font-size:15px;min-width:22px}\n.name{width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;background:#192937;padding:4px 6px;font-size:11px;color:#c1d3de;border-radius:0;min-height:25px}\n.name:hover{background:#2e4758}\n.audioRow{display:flex;justify-content:space-between;align-items:center;gap:4px;height:27px}\n.audioRow span{color:#9bbacf;font-size:12px}\n.audioRow select{max-width:65%;padding:2px 4px;font-size:12px;background:#182935}\n.copy{display:flex;flex-direction:column;min-height:114px;flex:1;border-radius:7px;background:#1b2936;border:1px solid #314454;overflow:hidden}\n.copy:focus-within{border-color:#278cb0}\n.caption{padding:7px 11px 3px;color:#93b3c7}\n.caption strong{color:#cfdeeb;font-size:13px}\n.editor{font:14px/1.74 \"Microsoft YaHei UI\",\"Microsoft YaHei\",sans-serif;min-height:62px;flex:1;overflow:auto;padding:8px 12px 12px;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text;user-select:text;-webkit-user-select:text;color:#ebf0f4;caret-color:#53d8ff}\n.editor:empty:before{content:attr(data-hint);color:#7892a5;pointer-events:none;white-space:pre-line}\n.editor:focus{outline:none}\n.chip{display:inline-flex;vertical-align:middle;align-items:center;gap:4px;font-size:12px;line-height:20px;padding:1px 5px;border-radius:5px;border:1px solid #357497;background:#16425d;color:#95e4ff;cursor:pointer}\n.chip img,.chip video{height:20px;width:26px;object-fit:cover;border-radius:3px}\n.missing,.warn{color:#ffbf88}\n.footer{min-height:28px;gap:5px}.footer span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.link{color:#9cd8ed}\ndialog{z-index:10000;border:1px solid #435968;border-radius:13px;background:#13202d;color:#e0eaf0;width:min(690px,90vw);max-height:90vh;padding:18px;overflow:auto;box-shadow:0 14px 70px #000a}\ndialog::backdrop{background:#05090ebd}\ndialog h3{margin:0;font-size:16px}dialog .head{margin-bottom:14px;justify-content:space-between}dialog .head strong{max-width:90%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}\ndialog .buttons{justify-content:flex-end;flex-wrap:wrap;margin-top:14px}dialog .buttons button{padding:7px 14px}\ndialog .box{border:1px solid #324956;border-radius:8px;background:#0e1822;padding:10px;margin-top:12px}\ndialog .choice{display:grid;grid-template-columns:112px minmax(0,1fr);row-gap:9px;align-items:center;margin:10px 0}\ndialog .choice span{color:#a7bfd0}\ndialog .preview{background:#080e14;display:block;max-width:100%;max-height:39vh;margin:0 auto;border-radius:6px}\ndialog audio{width:100%}\ndialog .strip{margin:14px 0 5px;display:block;width:100%;height:115px;background:#0c151e;border-radius:6px;touch-action:none;cursor:crosshair;outline:none}\ndialog .marks{display:flex;justify-content:space-between;color:#8fa7bd;font-size:12px}\ndialog .times{margin:10px 0;display:flex;flex-wrap:wrap;align-items:center;gap:8px}\ndialog .times input{width:100px;font-variant-numeric:tabular-nums}dialog button.btn{border:1px solid #375266;background:#203546}dialog button.btn:hover{background:#30516a}\ndialog .danger:hover{background:#712d39}\ndialog .msg{min-height:18px}\n@media (pointer:coarse){.tools{display:flex}}\n.miniWave{width:91%;height:40px;pointer-events:none}\n";
 
+const firstFrameCSS=`
+.depot{min-width:0;container-type:inline-size}
+.multi{display:grid;grid-template-columns:clamp(158px,25%,200px) minmax(0,1fr);gap:12px}
+.frameSlot,.refSlot{display:grid;grid-template-rows:minmax(110px,1fr) 25px;gap:6px;min-width:0}
+.frameSlot{align-self:start;grid-template-rows:110px 25px}
+.frameSlot .drop{min-height:0;min-width:0;border-color:#786f5b;gap:5px}
+.frameSlot .drop .icon,.frameSlot .media .badge{color:#d3c5a5}
+.frameSlot .drop svg{width:17px;height:17px}
+.frameSlot .drop b{font-size:13px;font-weight:550}
+.frameSlot .drop:hover,.frameSlot .drop:focus-visible,.overFrame .frameSlot .drop{border-color:#c1ad82;background:#15212c}
+.frameSlot .drop:focus-visible{outline:1px solid #c1ad82;outline-offset:-2px}
+.frameSlot .card:not(:hover):not(:focus-within){border-color:#786f5b}
+.frameSlot .frameHint{display:flex;justify-content:center;align-items:center;gap:5px;padding:0 3px;font-size:12px;color:var(--soft)}
+.frameSlot button.frameHint{color:#9cbccc}
+.frameSlot button.frameHint:hover{color:#e1edf5}
+.frameHint img{width:21px;height:21px;object-fit:cover;border-radius:4px}
+.refSlot .audioRow{height:25px;flex-wrap:wrap;overflow:hidden}
+.refSlot .shelf{grid-template-columns:repeat(auto-fill,minmax(min(106px,100%),1fr))}
+.refSlot .drop.wide{min-width:0;padding:10px 14px;white-space:normal;text-align:left}
+.refSlot .drop.mini{white-space:normal}
+.depot.overFrame{border-color:var(--edge);outline:0;background:var(--bg)}
+.overFrame .frameSlot>:first-child{outline:1px solid #c1ad82;outline-offset:1px}
+@container (max-width:490px){
+ .multi{grid-template-columns:135px minmax(0,1fr);gap:7px}
+ .frameSlot .drop small{font-size:11px}
+ .refSlot .audioRow span{font-size:11px}
+ .refSlot .audioRow .tip{display:none}
+}
+`;
 const AUTO="智能识别";
 const icons={
     image:'<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m4 17 5-4 3 2 4-5 5 6"/>',
@@ -74,7 +103,7 @@ function mount(node){
  }
  if(node.comfyClass===STUDIO)mountStudio(node,()=>panels.get(node)?.());
  const host=elem('div','dapao-tela-media'),root=host.attachShadow({mode:'open'});
- root.append(elem('style','',css));
+ root.append(elem('style','',css+firstFrameCSS));
  const widget=node.addDOMWidget('tela_media_panel','dapaoTelaMedia',host,{serialize:false,hideOnZoom:false,
   getHeight:()=>PANEL_HEIGHT,getMinHeight:()=>PANEL_HEIGHT,getMaxHeight:()=>PANEL_HEIGHT,
   surfaces:{canvas:'shown',vueNode:'shown',panel:'never'}});
@@ -82,6 +111,7 @@ function mount(node){
  const area=elem('main'),top=elem('div','top'),tabs=elem('nav'),depot=elem('section','depot'),
  copy=elem('section','copy'),caption=elem('div','caption'),editor=elem('div','editor'),footer=elem('footer','footer'),
  status=elem('span'),count=elem('span');
+ status.setAttribute('role','status');
  // The Goohai drag/drop extension recognizes this marker as node-owned.
  // Otherwise its window capture handler treats a single PNG as an imported workflow.
  host.dataset.ghh3DropSlot="dapao-tela";
@@ -343,6 +373,9 @@ function mount(node){
   if(pending)return signal("素材正在上传，请稍后再试",true);
   if(!files.length)return signal("没有读到文件，请从文件夹拖入或点击选择",true);
   let {action,kind,index}=bindings.get(target)||{action:"add"};
+  if(action==="first"&&target.closest(".frameSlot")&&(files.length!==1||cat(files[0])!=="image")){
+   return signal("固定首帧请放一张图片，其他素材放到右侧参考区。",true);
+  }
   if(files.length>1||action==="replace"&&kind!==cat(files[0])){action="add";kind=null;index=undefined;}
   upload(files,action,kind,index).catch(err=>signal(err.message||"上传失败",true));
  }
@@ -350,13 +383,17 @@ function mount(node){
   const dt=e.dataTransfer;
   if(!dt||!(dt.files?.length||Array.from(dt.types||[]).includes("Files")||Array.from(dt.items||[]).some(it=>it.kind==="file")))return;
   const target=areaAt(e);
-  if(!target){depot.classList.remove("over");return;}
+  if(!target){depot.classList.remove("over","overFrame");return;}
   e.preventDefault();e.stopImmediatePropagation();
-  if(e.type!=="drop"){depot.classList.add("over");dt.dropEffect="copy";return;}
-  depot.classList.remove("over");
+  if(e.type!=="drop"){
+   depot.classList.add("over");
+   depot.classList.toggle("overFrame",!!target.closest(".frameSlot"));
+   dt.dropEffect="copy";return;
+  }
+  depot.classList.remove("over","overFrame");
   attach(receive(dt),target);
  }
- function clearDrop(e){if(!e.relatedTarget||!areaAt(e))depot.classList.remove("over");}
+ function clearDrop(e){if(!e.relatedTarget||!areaAt(e))depot.classList.remove("over","overFrame");}
  function capturePaste(e){
   if(disposed||dialog||!host.isConnected||node.flags?.collapsed)return;
   const path=e.composedPath?.()||[];
@@ -366,7 +403,8 @@ function mount(node){
   if(!files.length)return;
   const hovered=root.querySelector(".card:hover,.drop:hover");
   e.preventDefault();e.stopImmediatePropagation();
-  attach(files,hovered?.classList.contains("drop")?hovered:depot);
+  const slot=hovered||path.find(v=>bindings.has(v));
+  attach(files,slot?.matches(".drop,.frameSlot .card")?slot:depot);
  }
  const listeners={dragenter:captureDrop,dragover:captureDrop,drop:captureDrop,dragleave:clearDrop,dragend:clearDrop,paste:capturePaste};
  for(const [name,handler]of Object.entries(listeners))window.addEventListener(name,handler,true);
@@ -712,6 +750,27 @@ function mount(node){
   },'primary'));
   w.append(form,elem('small','','默认根据素材识别生成方式。留空表示使用默认值。'),r);
  }
+ function frameSlot(a,first,enabled){
+  const slot=elem('div','frameSlot');
+  slot.append(first||blank('固定首帧','点击或拖入开场图','first','image'));
+  const previous=a.other?.page==='basic'&&a.other.first;
+  const hint=()=>elem('small','frameHint','留空不固定开场');
+  if(first){
+   if(!enabled)first.querySelector('.badge').textContent='首帧未启用';
+   slot.append(button('移除首帧',()=>remove({role:'first'}),'frameHint','移除首帧，保留右侧参考素材'));
+  }else if(previous){
+   // Reuse only by explicit choice. Never silently change the saved task or double-count a reference.
+   const reuse=button('沿用首帧页图片',()=>{
+    const i=a.items.findIndex(r=>r.kind==='image'&&r.file===previous);
+    if(i>=0)role({i,kind:'image',file:previous},'first');
+    else modify(data=>{data.first=previous;set('mode',AUTO);});
+   },'frameHint','使用「首帧 / 文生视频」页的 '+base(previous));
+   const preview=elem('img');preview.alt='';
+   preview.onerror=()=>reuse.replaceWith(hint());
+   preview.src=view(previous);reuse.prepend(preview);slot.append(reuse);
+  }else slot.append(hint());
+  return slot;
+ }
  function render(){
   if(disposed||pending)return;
   const a=get(),basic=a.page==='basic',p=plan(a),was=depot.querySelector('.shelf')?.scrollTop||0;
@@ -734,18 +793,19 @@ function mount(node){
        guide||(a.items.length?make(a.items[0],0):blank('参考音频','可选 · 拖入或点击','sound','audio')));
    children.push(both);
   }else{
-   const shelf=elem('div','shelf');
-   if(first)shelf.append(first);
+   const multi=elem('div','multi'),refs=elem('div','refSlot'),shelf=elem('div','shelf');
+   multi.append(frameSlot(a,first,p.first),refs);
    a.items.forEach((m,i)=>shelf.append(make(m,i)));
    if(guide)shelf.append(guide);
    const any=shelf.childElementCount>0;
-   const add=blank(any?'添加':'添加参考素材',any?'拖放或点击':'可拖入或 Ctrl+V 粘贴，支持图片、视频和音频','add',null,any?'mini':'wide');
-   if(any){shelf.append(add);children.push(shelf);}
-   else children.push(add);
+   const add=blank(any?'添加参考':'添加参考素材',any?'拖放或点击':'图片、视频、音频放这里，不会自动设为首帧','add',null,any?'mini':'wide');
+   if(any){shelf.append(add);refs.append(shelf);}
+   else refs.append(add);
    const count=elem('div','audioRow');
-   count.append(elem('span','',TYPES.map((k,i)=>['图片','视频','音频'][i]+' '+p.items.filter(m=>m.kind===k).length+'/'+LIMIT[k]).join('   ·   ')),
-   button(first?'移除首帧':'＋ 固定首帧',()=>first?remove({role:'first'}):pick('first','image'),'link'));
-   children.push(count);
+   count.append(elem('span','',TYPES.map((k,i)=>['图片','视频','音频'][i]+' '+p.items.filter(m=>m.kind===k).length+'/'+LIMIT[k]).join('   ·   ')));
+   if(!first&&a.items.some(m=>m.kind==='image'))count.append(elem('span','tip','点图片名可设为首帧'));
+   refs.append(count);
+   children.push(multi);
   }
   depot.replaceChildren(...children);
   const shelf=depot.querySelector('.shelf');if(shelf)shelf.scrollTop=was;

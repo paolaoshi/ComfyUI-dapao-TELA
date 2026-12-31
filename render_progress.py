@@ -5,6 +5,8 @@ import logging
 import math
 from pathlib import Path
 import re
+import shutil
+import sys
 import threading
 import time
 
@@ -28,6 +30,17 @@ def _receiver(node_id):
     return lambda data: None
 
 
+def _progress_stream():
+    # Manager forwards tqdm-style stderr even though its isatty() returns False.
+    stream = sys.stderr
+    try:
+        if stream and (hasattr(stream, "on_flush") or hasattr(stream, "sync_write") or stream.isatty()):
+            return stream
+    except (OSError, AttributeError, ValueError):
+        pass
+    return None
+
+
 class Sampling:
     def __init__(self, job, node_id=None):
         self.expect = (job["width"], job["height"], job["source_fps"], job["steps"], job["seed"])
@@ -37,6 +50,48 @@ class Sampling:
         self.seconds = []
         self.start = time.monotonic()
         self.previous = None
+        self.stream = _progress_stream()
+        self.row_width = 0
+
+    def end_row(self):
+        if self.row_width:
+            self.row_width = 0
+            try:
+                self.stream.write("\n")
+                self.stream.flush()
+            except Exception:
+                self.stream = None
+
+    def progress(self):
+        i, n = len(self.seconds), self.total
+        if not self.stream and not i:
+            return
+        elapsed = sum(self.seconds)
+        compact = shutil.get_terminal_size((100, 24)).columns < 99
+        width = 10 if compact else 16
+        done = width * i // n
+        bar = "█"*done + "░"*(width-done)
+        detail = "等待首步"
+        if i:
+            last, left = self.seconds[-1], elapsed / i * (n-i)
+            if compact:
+                detail = f"本步 {last:.2f}s  累计 {elapsed:.2f}s  余 {left:.0f}s"
+            else:
+                detail = f"本步 {last:.2f} 秒 · 累计 {elapsed:.2f} 秒 · 剩余约 {left:.0f} 秒"
+        label = "采样" if compact else "[dapao-TELA] 采样"
+        text = f"{label} {i/n:4.0%}|{bar}| {i}/{n} 步 [{detail}]"
+        if self.stream:
+            try:
+                # ComfyUI's LogInterceptor replaces the previous unfinished line on CR.
+                self.stream.write("\r" + text.ljust(self.row_width) + ("\n" if i == n else ""))
+                self.row_width = 0 if i == n else len(text)
+                self.stream.flush()
+                return
+            except Exception:
+                self.stream = None
+                self.row_width = 0
+        if i:
+            LOG.info("%s", text)
 
     def event(self, phase):
         index = len(self.seconds)
@@ -61,6 +116,7 @@ class Sampling:
         if "[MAGI2-LAB] forward " in text and len(self.seconds) < self.total:
             if self.previous is None:
                 LOG.info("[dapao-TELA] 模型加载与采样准备 %.2f 秒 · 开始采样，共 %d 步。", time.monotonic()-self.start, self.total)
+                self.progress()
             self.event("sample")
             return
         match = STEP.search(text)
@@ -69,16 +125,14 @@ class Sampling:
             if n != self.total or i != len(self.seconds) + 1 or i > n or not math.isfinite(seconds):
                 return
             self.seconds.append(seconds)
-            elapsed = sum(self.seconds)
-            line = f"[dapao-TELA] 采样 {i}/{n} 步 · 本步 {seconds:.2f} 秒 · 累计 {elapsed:.2f} 秒"
-            if i < n:
-                line += f" · 预计剩余采样 {elapsed / i * (n-i):.0f} 秒"
-            LOG.info("%s", line)
+            self.progress()
             self.event("sample" if i < n else "decode")
         elif "[MAGI2-LAB] video-decode" in text:
+            self.end_row()
             LOG.info("[dapao-TELA] 正在解码视频。")
             self.event("decode")
         elif "[MAGI2-LAB] audio-decode" in text:
+            self.end_row()
             LOG.info("[dapao-TELA] 正在解码声音。")
             self.event("audio")
 
@@ -122,6 +176,7 @@ class Sampling:
         finally:
             stop.set()
             thread.join(timeout=2)
+            self.end_row()
 
 
 def managed_log(home, state):

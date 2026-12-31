@@ -1,4 +1,7 @@
 import importlib.util
+import io
+import os
+from unittest.mock import patch
 import json
 from pathlib import Path
 import tempfile
@@ -22,6 +25,7 @@ class TimingTests(unittest.TestCase):
         self.log=self.home/"logs"/"tela_8912_test.log"
         self.log.write_text(lines, "utf8")
         self.p=timing.Sampling(job)
+        self.p.stream=None
         self.events=[]
         self.p.send=self.events.append
 
@@ -35,7 +39,7 @@ class TimingTests(unittest.TestCase):
         self.assertIsNone(timing.managed_log(self.home,state))
 
     def test_live_r2_tail_skips_old_runs_and_flushes_last_line(self):
-        with self.assertLogs("dapao-TELA",level="INFO") as log:
+        with patch.object(timing.shutil, "get_terminal_size", return_value=os.terminal_size((120, 25))), self.assertLogs("dapao-TELA",level="INFO") as log:
             with self.p.watch(self.log):
                 with self.log.open("a",encoding="utf8") as fh:
                     fh.write(lines+"[MAGI2-LAB] audio-decode")
@@ -70,3 +74,39 @@ class TimingTests(unittest.TestCase):
             self.p.line(line)
         self.assertEqual(self.p.seconds,[3])
         self.assertEqual(self.events[-1]["completed"],1)
+    def test_manager_stderr_replaces_row_and_closes_once(self):
+        stream = io.StringIO()
+        stream.sync_write = stream.write
+        with patch.object(timing.sys, "stderr", stream):
+            p = timing.Sampling(job)
+        with p.watch(self.log):
+            with self.log.open("a", encoding="utf8") as fh:
+                fh.write(lines + "[MAGI2-LAB] video-decode")
+        text = stream.getvalue()
+        self.assertEqual(text.count("\r"), 3)
+        self.assertEqual(text.count("\n"), 1)
+        self.assertIn(" 50%|", text)
+        self.assertIn("100%|", text)
+        self.assertIn("127.68", text)
+        self.assertIn("257.92", text)
+        self.assertTrue(text.endswith("\n"))
+
+    def test_cancel_does_not_complete_bar(self):
+        stream = io.StringIO()
+        self.p.stream = stream
+        with self.assertRaises(InterruptedError):
+            with self.p.watch(self.log):
+                with self.log.open("a",encoding="utf8") as fh:
+                    fh.write(header + forward + "[MAGI2-LAB] step 1/2 2.5 s\n"*2)
+                raise InterruptedError()
+        self.assertNotIn("100%", stream.getvalue())
+        self.assertTrue(stream.getvalue().endswith("\n"))
+        self.assertEqual(self.p.seconds, [2.5])
+
+    def test_closed_stream_keeps_step_events(self):
+        self.p.stream = io.StringIO()
+        self.p.stream.close()
+        for line in lines.splitlines():
+            self.p.line(line)
+        self.assertEqual(self.p.seconds, [127.676, 130.243])
+        self.assertEqual(self.events[-1]["phase"], "decode")

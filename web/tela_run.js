@@ -233,7 +233,7 @@ export function mountStudio(n,refreshMedia){
         "input,select{height:32px;min-height:32px;padding:3px 6px;font:13px/1.3 'Microsoft YaHei UI',sans-serif;width:100%;min-width:0;text-overflow:ellipsis}",
         "label,.row{font-size:13px;color:#c3d4df;gap:7px;white-space:nowrap;min-width:0}input:invalid{border-color:#f9ac73}",
         ".preview,.live{background:#1b303e;color:#87e5f3;padding:6px 9px;border-radius:6px;font-size:13px;line-height:1.45;overflow-wrap:anywhere}",
-        ".live{display:grid;grid-template-columns:auto 1fr;column-gap:13px;align-items:center}.live small{font-size:12px;overflow-wrap:anywhere}",
+        ".live{position:relative;display:grid;grid-template-columns:auto 1fr;column-gap:13px;align-items:center}.live progress{position:absolute;bottom:0;width:100%;height:3px;border:0;appearance:none;background:#283f4c;accent-color:#63bfd3}.live progress::-webkit-progress-bar{background:#283f4c}.live progress::-webkit-progress-value{background:#63bfd3}.live small{font-size:12px;overflow-wrap:anywhere}",
         ".bad{color:#ffb77f}.live strong{font-size:14px}.wide{grid-template-columns:1fr auto auto}.opts{grid-template-columns:1fr 1fr .9fr}",
         "select option{background:#203341}.hint{color:#a9c2d2;font-size:12px}button[role=switch]{white-space:nowrap;font-size:13px}",
         ".slot{display:flex;justify-content:space-between;gap:8px;align-items:center}.slot .hint{flex:1;text-align:right}",
@@ -259,7 +259,7 @@ export function mountStudio(n,refreshMedia){
         grid("two",select("vae","图像 VAE"),select("audio_decoder","音频 VAE"))+
         select("turbo_vae","视频解码器")+
         grid("wide",select("lora","加速 LoRA 文件"),number("lora_strength","强度",0,2,.05))+
-        '<div class="live"><strong>等待运行</strong><small></small></div>';
+        '<div class="live"><strong>等待运行</strong><small></small><progress aria-label="采样完成步数" hidden></progress></div>';
     const ui=k=>el('[data-k="'+k+'"]'),val=k=>get(n,k);
     const ratios=["16:9","9:16","1:1","4:3","3:4","3:2","2:3","4:5","5:4","2:1","1:2","21:9","9:21"];
     const resList=[256,320,384,432,480,512,576,640,720,768,864,960,1088];
@@ -324,7 +324,10 @@ export function mountStudio(n,refreshMedia){
     };
     resolution.onchange=()=>{if(resolution.value==="custom"){ratio.value="custom";storeSize();ui("width").focus();}else resize();};
     let signature="",status="",lastSeed=Number.isInteger(n.properties?.dapao_last_seed)?n.properties.dapao_last_seed:null,active=false,lastID="";
-    function message(title,detail){
+    function message(title,detail,completed=0,total=0){
+        const meter=el(".live progress");
+        meter.hidden=!(total>0);
+        if(!meter.hidden){meter.max=total;meter.value=completed;}
         el(".live strong").textContent=title;el(".live small").textContent=detail;
     }
     function downstream(type,node){
@@ -443,7 +446,7 @@ export function mountStudio(n,refreshMedia){
             detail+=" · 上一步 "+last.toFixed(2)+" 秒";
             if(remaining>0)detail+=" · 剩余采样约 "+remaining+" 秒";
         }
-        message("采样第 "+(i+1)+"/"+n+" 步",detail);
+        message("采样第 "+(i+1)+"/"+n+" 步",detail+" · 已完成 "+Math.round(i/n*100)+"%",i,n);
     }
     listen("dapao.tela.stage",ev=>{
         if(!ours(ev.node))return;
