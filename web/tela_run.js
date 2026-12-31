@@ -330,11 +330,13 @@ export function mountStudio(n,refreshMedia){
     function downstream(type,node){
         return n.graph?._nodes?.find(x=>x.type===type&&upstream(x,"video")===node);
     }
-    const branch=()=>downstream(REFINE,n);
+    const branch=()=>n.graph?._nodes?.find(x=>x.type===REFINE&&upstream(x,"source")===n);
     const enabled=()=>branch()?.mode===0;
     const locked=()=>val("control_after_generate")==="fixed";
     function draw(force=false){
-        const sig=JSON.stringify([enabled(),...keys.map(k=>[val(k),wired(n,k)])]);
+        const target=branch();
+        if(target)syncOutput(target);
+        const sig=JSON.stringify([enabled(),get(target,"output_size"),...keys.map(k=>[val(k),wired(n,k)])]);
         if(!force&&sig===signature)return;
         signature=sig;
         restoreSize();
@@ -370,10 +372,12 @@ export function mountStudio(n,refreshMedia){
         ui("spark_enabled").title=(val("spark_enabled")?"已开启。":"已关闭，保留比例不生效。")+sparkTip;
         ui("spark_topk").title=ui("spark_topk").parentElement.title=ui("spark_enabled").title;
         el(".speed").textContent=loraHint(val("use_lora"),val("lora"),val("steps"));
-        const current=JSON.stringify([sides(),fps,sec,val("seed"),val("steps"),val("use_lora"),val("spark_enabled"),val("prompt"),val("assets"),enabled()]);
+        const current=JSON.stringify([sides(),fps,sec,get(target,"output_size"),val("seed"),val("steps"),val("use_lora"),val("spark_enabled"),val("prompt"),val("assets"),enabled()]);
         if(!active&&current!==status){
             status=current;
-            message(enabled()?"精修已开启":"精修已关闭",enabled()?"保留同一种子与输入，再运行只精修。新输入先保存原片。":"点击运行保存原片。满意后选中 #24，按 Ctrl+B 启用精修，再运行。");
+            message(enabled()?"精修已开启":"精修已关闭",enabled()?
+                "一次运行生成原片并精修。种子和输入不变，直接复用原片精修。":
+                "本次只保存原片。选中精修节点按 Ctrl+B 开启精修。");
         }
     }
     for(const b of box.querySelectorAll("[data-seed]"))b.onclick=()=>{
@@ -421,7 +425,9 @@ export function mountStudio(n,refreshMedia){
     function ours(id){return same(id,n.id)||same(id,branch()?.id);}
     let phase="",timing=null,stepSince=0,stageSince=0,saveSince=0;
     const thisRun=ev=>!lastID||!ev.prompt_id||lastID===ev.prompt_id;
-    const saveNode=()=>downstream("SaveVideo",branch())||downstream("SaveVideo",n);
+    const baseSave=()=>downstream("SaveVideo",n);
+    const finalSave=()=>branch()?downstream("SaveVideo",branch()):null;
+    const saveNode=()=>enabled()?finalSave()||baseSave():baseSave()||finalSave();
     function showTiming(){
         if(!active||!timing||phase!=="base")return;
         const {completed:i,total:n,last,elapsed}=timing;
@@ -443,7 +449,7 @@ export function mountStudio(n,refreshMedia){
         if(!ours(ev.node))return;
         lastID=ev.prompt_id;active=true;phase=ev.stage;timing=null;saveSince=0;stageSince=performance.now();
         const label={media:"正在检查素材和原片",base:"正在加载模型",refine:"正在精修原片"};
-        message(label[phase],phase==="refine"?"已跳过主模型。":phase==="media"?"检查缓存，按需编码素材和提示词。":"采样开始后显示每一步耗时。");
+        message(label[phase],phase==="refine"?"已取得原片，正在处理画面。":phase==="media"?"检查缓存，按需编码素材和提示词。":"采样开始后显示每一步耗时。");
     });
     listen("dapao.tela.sampling",ev=>{
         if(!active||saveSince||phase!=="base"||!same(ev.node,n.id)||!thisRun(ev))return;
@@ -471,8 +477,13 @@ export function mountStudio(n,refreshMedia){
             if(k==="reuse")phase="reuse";
             active=true;timing=null;
             const prefix=stageSince?"本阶段 "+((performance.now()-stageSince)/1000).toFixed(1)+" 秒 · ":"";
-            const refining=k==="reuse"&&enabled();
+            const refining=(k==="reuse"||k==="base")&&enabled()&&!baseSave();
             message(k==="reuse"?"已复用原片":k==="refine"?"精修完成":"原片完成",prefix+(refining?"准备精修。":"正在准备保存。"));
+        }
+        if(same(id,baseSave()?.id)&&enabled()&&finalSave()){
+            const raw=ev.output?.images?.[0];
+            if(raw)message("原片已保存",raw.filename+" · 准备精修。");
+            return;
         }
         if(!same(id,saveNode()?.id))return;
         const f=ev.output?.images?.[0];if(!f)return;
@@ -496,3 +507,114 @@ export function mountStudio(n,refreshMedia){
     panels.set(n,{host,draw});
     requestAnimationFrame(()=>draw(true));
 }
+
+
+// #24 uses ComfyUI's own mode. Only mute the extra SaveVideo when there is also an original saver.
+const NATIVE="按模型比例（不裁边）", FULL_HD="短边 1080P";
+const observedRefiners=new WeakSet();
+function syncOutput(node){
+    const studio=upstream(node,"source");
+    if(studio?.type!==STUDIO)return;
+    const all=node.graph?._nodes||[];
+    const separate=all.some(x=>x.type==="SaveVideo"&&upstream(x,"video")===studio&&x.mode===0);
+    for(const out of all){
+        if(out.type!=="SaveVideo"||upstream(out,"video")!==node)continue;
+        const props=out.properties??={};
+        if(separate&&node.mode!==0&&out.mode===0){
+            props.dapao_refiner_bypass=true;
+            out.mode=2;
+            out.setDirtyCanvas?.(true,true);
+        }else if(props.dapao_refiner_bypass&&(!separate||node.mode===0)){
+            delete props.dapao_refiner_bypass;
+            if(out.mode===2)out.mode=0;
+            out.setDirtyCanvas?.(true,true);
+        }
+    }
+}
+function observeMode(node){
+    const own=Object.getOwnPropertyDescriptor(node,"mode");
+    if(own&&!own.configurable)return;
+    let p=node,desc;
+    while(p&&!desc){desc=Object.getOwnPropertyDescriptor(p,"mode");p=Object.getPrototypeOf(p);}
+    if(desc?.writable===false||desc?.get&&!desc?.set)return;
+    let current=node.mode;
+    Object.defineProperty(node,"mode",{
+        enumerable:own?.enumerable??true,configurable:true,
+        get(){return desc?.get?desc.get.call(this):current;},
+        set(value){
+            if(desc?.set)desc.set.call(this,value);
+            current=value;
+            syncOutput(this);
+        }
+    });
+}
+function evenRound(x){
+    const f=Math.floor(x);
+    return x-f===0.5?f+f%2:Math.round(x);
+}
+function refinePreview(node){
+    const base=upstream(node,"source");
+    const w=Number(get(base,"width")),h=Number(get(base,"height"));
+    if(!w||!h||wired(base,"width")||wired(base,"height"))return ["原片尺寸由上游输入决定","运行时核对输出尺寸"];
+    const size=get(node,"output_size"), short=Math.min(w,h),long=Math.max(w,h);
+    function scaled(n,isLong){
+        const grid=isLong?[[15,7,112],[17,8,128]]:[[17,8,128],[15,7,112]];
+        for(const [a,b,m]of grid)if(n%m===0)return n*a/b;
+        return evenRound(n*17/128)*16;
+    }
+    let tw=scaled(w,w>h),th=scaled(h,h>w);
+    let note="按模型比例放大，保留画面边缘";
+    if(size===FULL_HD){
+        const edge=Math.abs(9*long-16*short)<=0.4*short?1920:2*evenRound(long*540/short);
+        [tw,th]=w>=h?[edge,1080]:[1080,edge];
+        note=edge===1920?"标准 1080P，自动匹配精修模型的输入尺寸":"按原图比例，短边 1080 像素";
+        if(edge>4096)return ["长边超过 4096 像素","请选择按模型比例或宽高各 2 倍"];
+    }else if(size==="宽高各 2 倍"){
+        tw=w*2;th=h*2;note="宽度和高度各放大 2 倍";
+    }else if(size==="自动"){
+        if((tw===1920&&th===1088)||(th===1920&&tw===1088)||(short===720&&long===1280&&Number(get(base,"fps"))===25)){
+            [tw,th]=w>=h?[1920,1080]:[1080,1920];
+            note="标准 1080P，居中裁去对齐边缘";
+        }
+    }
+    if(Math.min(tw,th)===720)return ["此档会得到 720P，容易重影","已停用，请换其他精修输出尺寸"];
+    return ["原片 "+w+"×"+h+"   →   精修 "+tw+"×"+th+"   ·   25 帧/秒",note];
+}
+function mountRefiner(n){
+    if(observedRefiners.has(n))return;
+    observedRefiners.add(n);
+    observeMode(n);
+    n.addCustomWidget({
+        name:"dapao_refine_size_note",type:"dapao_size_note",serialize:false,options:{serialize:false},
+        computeSize(width){return [width,50];},
+        draw(ctx,node,w,y){
+            const [size,detail]=refinePreview(node);
+            ctx.save();
+            ctx.fillStyle="#1b303e";ctx.fillRect(12,y+2,w-24,47);
+            ctx.textAlign="left";ctx.textBaseline="middle";
+            ctx.font="bold 14px 'Microsoft YaHei UI',sans-serif";ctx.fillStyle="#85e4f2";
+            ctx.fillText(size,24,y+16,w-45);
+            ctx.font="12px 'Microsoft YaHei UI',sans-serif";ctx.fillStyle="#c5d9e2";
+            ctx.fillText(node.mode===0?detail+"。强度常用 220，轻修可选 120。":"精修已关闭，只保存原片。",24,y+36,w-45);
+            ctx.restore();
+        }
+    });
+}
+app.registerExtension({
+    name:"dapao.tela.refiner.output",
+    nodeCreated(n){if(n.comfyClass===REFINE)mountRefiner(n);},
+    loadedGraphNode(n){
+        if(n.comfyClass!==REFINE)return;
+        mountRefiner(n);
+        const w=field(n,"output_size");
+        if(w?.value==="保留画面边缘")w.value=NATIVE;
+        if(w?.value==="自动"&&upstream(n,"source")){
+            w.value=refinePreview(n)[1].startsWith("标准 1080P")?FULL_HD:NATIVE;
+        }
+        syncOutput(n);
+        if(n.size[1]<235)n.setSize?.([Math.max(420,n.size[0]),235]);
+    },
+    afterConfigureGraph(){
+        for(const n of app.graph?._nodes||[])if(n.type===REFINE)syncOutput(n);
+    }
+});

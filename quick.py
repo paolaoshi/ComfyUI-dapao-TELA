@@ -175,6 +175,7 @@ def _finish_video(home,record,method,strength,model,adapter):
     iw,ih=record["width"],record["height"]
     n=record["frames"]
     base,native,visible=output_shape(iw,ih,25,method)
+    LOG.info("[dapao-TELA] 原片 %d×%d · 精修输入 %d×%d · 输出 %d×%d",iw,ih,*base,*visible)
     pieces=chunks([dict(count=n)],n)
     pieces[0].update(seed=record["seed"],condition=key,prompt_sha256=record["prompt_sha256"])
     free=ref._available(home)
@@ -201,7 +202,7 @@ def output_shape(width,height,fps,method):
     if fps==25 and method==ref.AUTO and (width,height) in ((1280,720),(720,1280)):
         base=(896,512) if width>height else (512,896)
     internal,visible=ref.dimensions(*base,method)
-    return base,internal,visible
+    return ref.refiner_grid(*base,method,internal),internal,visible
 
 
 def refine(home,record,method,strength,model,adapter):
@@ -379,22 +380,34 @@ class DapaoTelaMagi2Studio:
                 "result":(InputImpl.VideoFromFile(str(out)),receipt)}
 
 
+NATIVE="按模型比例（不裁边）"
+TWICE="宽高各 2 倍"
+OUTPUT_METHODS={NATIVE:ref.TRAINED,ref.FHD:ref.FHD,TWICE:ref.DOUBLE,
+                "自动":ref.AUTO,"保留画面边缘":ref.TRAINED}
+
+
 class DapaoTelaMagi2Refine:
     CATEGORY="dapao-TELA"
     FUNCTION="run"
     RETURN_TYPES=("VIDEO",)
     RETURN_NAMES=("视频",)
-    DESCRIPTION="默认旁路，原片直接保存。启用后用同一个种子和输入再次运行，精修已生成的原片。"
+    DESCRIPTION="开启即精修。原片已有缓存时跳过主模型；新输入先生成原片，再自动精修。Ctrl+B 可旁路此节点。"
 
     @classmethod
     def INPUT_TYPES(cls):
         settings=DapaoTelaMagi2Video.INPUT_TYPES()["required"]
+        settings["output_size"]=([NATIVE,ref.FHD,TWICE],{"default":NATIVE,"display_name":"精修输出尺寸",
+            "tooltip":"按模型比例会保留画面边缘。短边 1080P 可直接使用已有原片，常规竖屏为 1080×1920，横屏为 1920×1080。宽高各 2 倍直接翻倍。"})
+        settings["strength"]=("INT",{**settings["strength"][1],
+            "tooltip":"控制精修重绘的幅度。默认 220，重画细节较多。120 较保留原片肤质。与输出分辨率无关。"})
         return {"required":{"video":("VIDEO",{"display_name":"原片"}),"source":("DAPAO_ORIGINAL",{"display_name":"精修数据"}),
                             **{k:settings[k] for k in ("strength","output_size","refiner_model","adapter")}},
                 "hidden":{"node_id":"UNIQUE_ID"}}
 
     @classmethod
-    def VALIDATE_INPUTS(cls,refiner_model,adapter):
+    def VALIDATE_INPUTS(cls,refiner_model,adapter,output_size=None):
+        if output_size is not None and output_size not in OUTPUT_METHODS:
+            return "请选择有效的精修输出尺寸。"
         return DapaoTelaMagi2Video.VALIDATE_INPUTS(refiner_model,adapter)
 
     @classmethod
@@ -402,18 +415,23 @@ class DapaoTelaMagi2Refine:
         return float("nan")
 
     def run(self,video,source,strength,output_size,refiner_model,adapter,node_id=None):
-        if not source["reused"]:
-            return {"ui":{"stage":["base"]},"result":(video,)}
+        # Bypass belongs to the canvas. Reaching this node always means refine.
         from comfy_api.latest import InputImpl
         home=magi2._service_dir()
         record=lookup(home,source["signature"])
         if not record or record["id"]!=source["id"]:
             raise ValueError("原片记录发生变化。请重新确认种子与素材。")
-        method={"自动":ref.AUTO,"保留画面边缘":ref.TRAINED,"宽高各 2 倍":ref.DOUBLE}[output_size]
+        if output_size not in OUTPUT_METHODS:
+            raise ValueError("请选择有效的精修输出尺寸。")
+        method=OUTPUT_METHODS[output_size]
+        _,_,target=output_shape(record["width"],record["height"],record["fps"],method)
+        previous="复用原片，跳过主模型" if source["reused"] else "原片已生成，继续精修"
         _stage(node_id,"refine")
         started=time.monotonic()
-        LOG.info("[dapao-TELA] 已复用原片，开始 Refiner 精修，跳过主模型。")
+        LOG.info("[dapao-TELA] %s · Refiner 输出 %d×%d · 强度 %d",previous,*target,strength)
         out,info=refine(home,record,method,strength,refiner_model,adapter)
-        LOG.info("[dapao-TELA] 精修完成 · %.2f 秒 · 等待保存。",time.monotonic()-started)
+        if (info.get("width"),info.get("height"))!=target:
+            raise RuntimeError("精修结果尺寸与所选尺寸不符。原片已保留。")
+        LOG.info("[dapao-TELA] 精修完成 · %d×%d · %.2f 秒 · 等待保存。",*target,time.monotonic()-started)
         return {"ui":{"stage":["refine"],"filename":[out.name],"seed":[record["seed"]]},
                 "result":(InputImpl.VideoFromFile(str(out)),)}

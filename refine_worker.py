@@ -114,6 +114,16 @@ def main():
     torch.cuda.reset_peak_memory_stats()
     if task["refine"]:
         stage=load_stage()
+        # At 12.5 fps keep the original samples intact. Only the spatial grid
+        # of the temporary video latent changes; temporal indices and audio do not.
+        bw,bh=task.get("refine_grid",(w,h))
+        if (bw,bh)!=(w,h):
+            if min(bw,bh)<16 or max(bw,bh)>4096 or bw%16 or bh%16:
+                raise ValueError("精修输入尺寸无效。原片已保留。")
+            samples["video_lat"]=torch.nn.functional.interpolate(
+                vid.float(),size=(bh//16,bw//16),mode="bilinear",align_corners=False)
+            samples.update(width=bw,height=bh)
+        info["refine_grid"]=[bw,bh]
         w,h=task["internal"];visible=task["visible"]
         tokens=w//16*(h//16)*((n-1)//2+1)
         free=torch.cuda.mem_get_info()[0]

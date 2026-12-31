@@ -73,6 +73,27 @@ class Quick(unittest.TestCase):
         self.assertEqual(q.output_shape(768,432,25,q.ref.DOUBLE)[2],(1536,864))
         with self.assertRaises(ValueError):q.output_shape(592,336,25,q.ref.AUTO)
 
+    def test_explicit_output_sizes(self):
+        for w,h,expected in [(480,848,(1080,1920)),(848,480,(1920,1080)),(512,896,(1080,1920)),
+                             (480,480,(1080,1080)),(640,480,(1440,1080)),(480,640,(1080,1440))]:
+            for fps in (12.5,25):
+                base,internal,visible=q.output_shape(w,h,fps,q.ref.FHD)
+                self.assertEqual(visible,expected)
+                self.assertTrue(all(d%16==0 for d in internal))
+                self.assertTrue(all(2.08 <= n/b <= 2.17 for n,b in zip(internal,base)))
+                if w==480 and h in (848,640):
+                    self.assertEqual(base[0],512)
+                if w==480 and h==848:
+                    self.assertEqual((base,internal),((512,896),(1088,1920)))
+                if w==848 and h==480:
+                    self.assertEqual((base,internal),((896,512),(1920,1088)))
+        self.assertEqual(q.output_shape(480,848,25,q.ref.TRAINED)[2],(1024,1808))
+        self.assertEqual(q.output_shape(480,848,25,q.ref.DOUBLE)[2],(960,1696))
+        self.assertEqual(q.output_shape(720,1280,25,q.ref.FHD)[0],(512,896))
+        self.assertEqual(q.OUTPUT_METHODS["自动"],q.ref.AUTO)
+        self.assertEqual(q.OUTPUT_METHODS["保留画面边缘"],q.ref.TRAINED)
+        self.assertIsNot(q.DapaoTelaMagi2Refine.VALIDATE_INPUTS("w","l","bad"),True)
+
     def test_studio_inputs_no_external_slots(self):
         fake=importlib.import_module("quick_test.vendor.tela_nodes").TelaAdvancedOptions
         choices=importlib.import_module("quick_test.choices")
@@ -84,7 +105,7 @@ class Quick(unittest.TestCase):
         self.assertFalse({"server","advanced","first_override","guide_override","extra_refs","phase"} &
                          (set(spec["required"])|set(spec["optional"])))
 
-    def test_first_pass_then_bypass_then_refine(self):
+    def test_enabled_refines_fresh_and_cached_original(self):
         choices=importlib.import_module("quick_test.choices")
         fake=importlib.import_module("quick_test.vendor.tela_nodes").TelaAdvancedOptions
         ident='20261231_103000_896x512_s42_76d5f048'
@@ -102,17 +123,17 @@ class Quick(unittest.TestCase):
              patch.object(choices,"resolve",return_value={}),patch.object(studio,"_options",return_value=fake), \
              patch.object(media.DapaoTelaMagi2Media,"route",side_effect=media_out), \
              patch.object(q,"generate",return_value=(base,record))as gen, \
-             patch.object(q,"refine",return_value=(self.home/"refined.mp4",{}))as refine:
+             patch.object(q,"refine",return_value=(self.home/"refined.mp4",dict(width=1920,height=1080)))as refine:
             first=studio.prepare(**params)["result"]
             self.assertFalse(first[1]["reused"])
-            # Even if Refiner is already enabled, the first pass saves the original.
-            self.assertEqual(refiner.run(*first,220,"自动","ref","lora")["result"],(str(base),))
-            refine.assert_not_called()
+            # The native bypass omits the refinement node. An enabled node always runs.
+            self.assertEqual(refiner.run(*first,220,q.ref.FHD,"ref","lora")["ui"]["stage"],["refine"])
+            refine.assert_called_once()
             second=studio.prepare(**params)["result"]
             self.assertTrue(second[1]["reused"])
-            refine.assert_not_called()
-            self.assertEqual(refiner.run(*second,120,"自动","ref","lora")["ui"]["stage"],["refine"])
-            refine.assert_called_once()
+            self.assertEqual(refiner.run(*second,120,q.ref.FHD,"ref","lora")["ui"]["stage"],["refine"])
+            self.assertEqual(refine.call_count,2)
+            self.assertEqual([call.args[3] for call in refine.call_args_list],[220,120])
             gen.assert_called_once()
 
     def test_per_run_switch_cannot_replace_executable_or_unrelated_parameters(self):

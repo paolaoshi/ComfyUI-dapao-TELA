@@ -22,6 +22,7 @@ TRAINED = "模型原生 · 保留边缘"
 DOUBLE = "精确 2 倍"
 HD = "标准 720P · 横竖自动"
 SIZES = [AUTO,TRAINED,DOUBLE]
+FHD = "短边 1080P"
 CHOOSE = "先生成底片或选择历史记录"
 DEFAULT_MODEL = "magi2_refiner_int8_convrot.safetensors"
 DEFAULT_ADAPTER = "magi2_refiner_distill_1step_lora.safetensors"
@@ -55,8 +56,31 @@ def draft_spec(preset,w,h,seconds):
     return w,h,frames
 
 
+def refiner_grid(w,h,method,internal):
+    """Explicit 1080 output must not force the Refiner to learn an arbitrary zoom.
+    Invert its training ratios on a 16-pixel grid. The known 1920x1088 grid
+    uses exactly 896x512, including when the original was 848x480 or 1280x720.
+    """
+    if method!=FHD:
+        return w,h
+    def source_side(n):
+        if n==1920:
+            return 896
+        return 16*round(n/34)
+    return tuple(source_side(n) for n in internal)
+
+
 def dimensions(w,h,method):
-    if method==HD:raise ValueError("720P 精修已停用。请用原生直出或分段续拍。")
+    if method==FHD:
+        # Use the trained grid for 16:9 and 9:16. Other ratios retain their shape.
+        short,long=sorted((w,h))
+        edge=1920 if abs(9*long-16*short)<=0.4*short else 2*round(long*540/short)
+        if edge>4096:
+            raise ValueError("长边超过 4096 像素。请改用按模型比例精修，已保留原片。")
+        visible=(edge,1080) if w>=h else (1080,edge)
+        internal=tuple((size+15)//16*16 for size in visible)
+        return internal,visible
+    if method==HD:raise ValueError("720P 精修已停用。请选择其他精修尺寸。")
     if method not in SIZES:raise ValueError("请选择有效的精修尺寸。")
     def side(n,long):
         for a,b,m in (((15,7,112),(17,8,128)) if long else ((17,8,128),(15,7,112))):
@@ -66,7 +90,7 @@ def dimensions(w,h,method):
     visible=internal
     if method==AUTO:
         visible={(1920,1088):(1920,1080),(1088,1920):(1080,1920)}.get(internal,internal)
-    if min(visible)==720:raise ValueError("720P 精修容易出现重影，已停止。请选原生直出或分段续拍。")
+    if min(visible)==720:raise ValueError("这个尺寸的短边会是 720P，精修易重影。请选短边 1080P 或关闭精修。")
     return internal,visible
 
 
@@ -365,7 +389,8 @@ def finish(home,take,method,strength,model,adapter):
     if (home/"auto_deps.json").is_file():env["TELA_FFMPEG"]=mgr.read(home/"auto_deps.json")["ffmpeg_exe"]
     task=dict(home=str(home),source=str(folder),base=meta,refine=True,internal=native,visible=visible,
               strength=strength,model=str(weights),adapter=str(lora))
-    LOG.info("[dapao-TELA] 只精修 %s, strength=%s target=%s",take,strength,visible)
+    task["refine_grid"]=refiner_grid(meta["width"],meta["height"],method,native)
+    LOG.info("[dapao-TELA] 精修输入 %s · 输出 %s · 强度 %s",task["refine_grid"],visible,strength)
     started=time.monotonic()
     info=_run_worker(home,run,task,env)
     out=output_dir()/(name+".mp4")
