@@ -2,13 +2,16 @@
 from .magi2 import DapaoTelaMagi2AutoStart
 
 from .media import DapaoTelaMagi2Media
+from .refinement import DapaoTelaMagi2Refiner
 from .spark import DapaoTelaMagi2Spark
 
 WEB_DIRECTORY = "./web"
-NODE_CLASS_MAPPINGS = {"DapaoTelaMagi2Spark": DapaoTelaMagi2Spark,
+NODE_CLASS_MAPPINGS = {"DapaoTelaMagi2Refiner": DapaoTelaMagi2Refiner,
+                       "DapaoTelaMagi2Spark": DapaoTelaMagi2Spark,
                        "DapaoTelaMagi2AutoStart": DapaoTelaMagi2AutoStart,
                        "DapaoTelaMagi2Media": DapaoTelaMagi2Media}
 NODE_DISPLAY_NAME_MAPPINGS = {
+    "DapaoTelaMagi2Refiner": "dapao-TELA · 底片与精修@炮老师的小课堂",
     "DapaoTelaMagi2Spark": "dapao-TELA · Spark 开关@炮老师的小课堂",
     "DapaoTelaMagi2Media": "dapao-TELA · MAGI-2 智能一体化@炮老师的小课堂",
     "DapaoTelaMagi2AutoStart": "dapao-TELA · MAGI-2 自动启动@炮老师的小课堂",

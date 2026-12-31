@@ -153,7 +153,7 @@ def _save(root, prefix, tensors):
 
 def prepare_condition(lab_dir, prompt, references=None, *, first_frame=None, guide_audio=None,
                       width=640, height=352, seconds=5.0, fps=25.0, text_encoder="auto",
-                      vae="auto", audio_decoder="auto"):
+                      vae="auto", audio_decoder="auto", cache_text=False):
     """Return the lowercase reference-id. Feed exactly the same prompt to TELA.
 
     references: MAGI2_REF_SPEC. first_frame: Comfy IMAGE. guide_audio: AUDIO.
@@ -163,7 +163,7 @@ def prepare_condition(lab_dir, prompt, references=None, *, first_frame=None, gui
 
     started = time.monotonic()
     groups = _groups(references)
-    if not groups and first_frame is None and guide_audio is None:
+    if not cache_text and not groups and first_frame is None and guide_audio is None:
         raise ValueError("没有参考素材、首帧或固定音频。纯文生请直接使用 TELA。")
     if not isinstance(prompt, str) or not prompt.strip() or "\0" in prompt:
         raise ValueError("请输入有效的 MAGI-2 提示词。")

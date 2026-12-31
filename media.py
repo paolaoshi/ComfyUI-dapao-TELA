@@ -490,6 +490,8 @@ class DapaoTelaMagi2Media:
         }}
 
     def check_lazy_status(self, mode, track, **kwargs):
+        if (kwargs.get("server") or {}).get("dapao_stage",{}).get("phase")=="finish":
+            return []
         need={"first_override":mode == AUTO or mode in USE_FIRST,"guide_override":track!=TRACKS[0],"extra_refs":mode == AUTO or mode in USE_REFS}
         return [k for k,v in need.items() if v and k in kwargs and kwargs[k] is None]
 
@@ -502,6 +504,14 @@ class DapaoTelaMagi2Media:
         from .magi2 import _service_dir
         import logging
         import time
+        plan=(server or {}).get("dapao_stage")
+        if plan:
+            from .refinement import FINISH,block_render,draft_spec,base_options
+            if plan["phase"]==FINISH:
+                return block_render(plan,"只做精修 · 复用所选底片的原声与图文条件，不读当前素材，不启动主模型。")
+            width,height,native=draft_spec(plan["preset"],width,height,seconds)
+            seconds,fps=native/12.5,12.5
+            base_options(advanced or {})
         if not prompt.strip():
             raise ValueError("请填写提示词。")
         if width%16 or height%16 or not (1<=seconds<=30 and fps in (12.5,25.0)):
@@ -542,7 +552,8 @@ class DapaoTelaMagi2Media:
                 for n in re.findall(r"(?<![a-zA-Z0-9_])ref_(\d+)(?![a-zA-Z0-9_])",prompt,flags=re.I):
                     if not 1<=int(n)<=len(groups):
                         raise ValueError(f"提示词里的 ref_{n} 找不到对应素材，请点击素材重新插入编号。")
-            if spec or sound is not None:
+            has_condition=bool(spec) or sound is not None or image is not None
+            if spec or sound is not None or plan:
                 home=_service_dir()
                 if not server or server.get("server_url")!="http://127.0.0.1:8912":
                     raise ValueError("多模态与锁音请先把 #18 的 server 接到本节点的 server。")
@@ -558,7 +569,8 @@ class DapaoTelaMagi2Media:
                     raise RuntimeError("所选 TELA 运行库尚未适配参考输入。请安装支持条件接口的运行库，或选文生/首帧并生成声音。")
                 from .conditioning import prepare_condition
                 key=prepare_condition(home,prompt,spec,first_frame=image,guide_audio=sound,width=width,height=height,
-                                      seconds=seconds,fps=fps,text_encoder=text_encoder,vae=vae,audio_decoder=audio_decoder)
+                                      seconds=seconds,fps=fps,text_encoder=text_encoder,vae=vae,audio_decoder=audio_decoder,
+                                      **({"cache_text":True} if plan else {}))
                 if not re.fullmatch('[a-f0-9]{64}',key):
                     raise ValueError("参考编码标识无效。")
                 image=None
@@ -573,4 +585,17 @@ class DapaoTelaMagi2Media:
         for alias,label in labels.items():
             msg=msg.replace(alias,label)
         logging.getLogger('dapao-TELA').info('[dapao-TELA] %s',msg)
+        if plan:
+            from .conditioning import _target_rows
+            # Read only the condition header to compute the actual number of reference rows.
+            import struct
+            with (home/"conditions"/(key+".bin")).open("rb") as stream:
+                _,_,nt,na,ni,nv,*_=struct.unpack("<12I",stream.read(48))
+                rows=_target_rows(width,height,seconds,fps)+nt
+                for _ in range(na):rows+=struct.unpack("<Ii",stream.read(8))[0]
+                for _ in range(ni):rows+=math.prod(struct.unpack("<II",stream.read(8)))
+                for _ in range(nv):rows+=math.prod(struct.unpack("<III",stream.read(12)))
+            job=dict(plan,**base_options(opts),width=width,height=height,frames=frames,key=key,
+                     has_condition=has_condition,rows=min(rows,262143),prompt=prompt)
+            return block_render(job,"底片 · "+msg+"\n采样后自动释放。底片与精修工作台显示保存路径。")
         return image,opts,prompt,f'{width}x{height}',frames,msg

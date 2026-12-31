@@ -108,9 +108,11 @@ function mount(node){
   const guide=val('track')!==TRACK[0],n=p.items.length;
   const title=elem('b','',code+' · '+p.mode);
   title.title=p.auto?'跟随首帧和启用的参考自动切换':'手动指定，可在设置中恢复智能识别';
-  const f=Number(val('fps')),requested=Math.ceil(f*Number(val('seconds'))-1e-6),baseLen=1+Number(f===25);
-  const frames=baseLen+4*Math.ceil((requested-baseLen)/4);
-  const meta=elem('span','',val('width')+'×'+val('height')+' · '+seconds(frames/f)+'s');
+  const start=stageValues(),draft=start[0]?.startsWith("①"),refine=start[0]?.startsWith("②");
+  const wh=draft&&start[1]?.startsWith("横版")?"896×512":draft&&start[1]?.startsWith("竖版")?"512×896":val("width")+"×"+val("height");
+  const f=draft?12.5:Number(val('fps')),requested=Math.ceil(f*Number(val('seconds'))-1e-6),baseLen=1+Number(f===25);
+  const frames=draft?Math.min(373,1+4*Math.round((Number(val("seconds"))*12.5-1)/4)):baseLen+4*Math.ceil((requested-baseLen)/4);
+  const meta=elem('span','',refine?'只精修 · 不读新素材':wh+' · '+f+' fps · '+seconds(frames/f)+'s');
   meta.title='预计原生输出 '+frames+' 帧';
   top.replaceChildren(title,meta);
   let info=guide?val('track'):p.items.some(m=>m.kind==='audio'||m.kind==='video'&&m.sound&&m.sound!=='mute')?'参考声音':'生成声音';
@@ -126,7 +128,12 @@ function mount(node){
   const msg=warning||notice||info;
   status.textContent=msg;status.title=msg;status.className=warning||bad?'warn':'';
  }
- function signature(){return JSON.stringify(['mode','track','assets','width','height','seconds','fps','text_encoder','vae','audio_decoder'].map(val).concat(node.inputs?.map(i=>i.link)));}
+ function stageValues(){
+  const i=node.inputs?.findIndex(p=>p.name==="server")??-1;
+  let n=null;try{if(i>=0&&node.graph)n=node.getInputNode?.(i);}catch{return [];}
+  return [widgets(n,"phase")?.value,widgets(n,"draft_preset")?.value];
+ }
+ function signature(){return JSON.stringify(stageValues())+JSON.stringify(['mode','track','assets','width','height','seconds','fps','text_encoder','vae','audio_decoder'].map(val).concat(node.inputs?.map(i=>i.link)));}
  function mutate(fn,msg=''){
   if(pending||disposed)return;
   node.graph?.beforeChange?.(node);

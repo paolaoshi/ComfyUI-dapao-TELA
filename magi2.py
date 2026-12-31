@@ -93,6 +93,10 @@ class DapaoTelaMagi2AutoStart:
 
     @classmethod
     def INPUT_TYPES(cls):
+        if __package__:
+            from .refinement import STAGES, PRESETS
+        else:
+            from refinement import STAGES, PRESETS
         return {"required": {}, "hidden": {"graph_prompt":"PROMPT", "node_id":"UNIQUE_ID"}, "optional": {
             "vram_mode": (list(_VRAM_MODES), {
                 "default": "自动", "display_name": "显存模式",
@@ -106,6 +110,10 @@ class DapaoTelaMagi2AutoStart:
                 "default": True, "display_name": "配置中的 LoRA", "label_on": "启用", "label_off": "停用",
                 "tooltip": "开启时使用本机已配置的 LoRA。关闭只对本次任务生效，不改文件。DMD2 V3 通常用 4–6 步；关闭后建议在生成节点手动选 16 步。切换时会在空闲后重启本节点管理的 TELA 服务。",
             }),
+            "phase": (STAGES, {"default":STAGES[0],"display_name":"运行方式",
+                "tooltip":"先生成底片预览。满意后切换到只做精修，改强度可重复运行。直接出片保留原服务链路。"}),
+            "draft_preset": (PRESETS, {"default":PRESETS[0],"display_name":"底片尺寸预设",
+                "tooltip":"只在生成底片时生效。横版用 896×512，竖版用 512×896。两阶段以 12.5 fps 采样、25 fps 精修，进程用后释放。"}),
         }}
 
     @classmethod
@@ -113,7 +121,14 @@ class DapaoTelaMagi2AutoStart:
         # Never start a service during graph inspection or skip a later cold run.
         return float("nan")
 
-    def start(self, vram_mode="自动", auto_release=True, graph_prompt=None, node_id=None, use_lora=True):
+    def start(self, vram_mode="自动", auto_release=True, graph_prompt=None, node_id=None, use_lora=True,
+              phase="直接出片 · 原流程",draft_preset="跟随素材节点尺寸"):
+        if phase!="直接出片 · 原流程":
+            from .refinement import make_stage
+            from comfy_execution.graph import ExecutionBlocker
+            plan=make_stage(graph_prompt,node_id,phase,draft_preset,vram_mode,use_lora)
+            # A separate CLI run owns its GPU allocation. Never wake or release a different server.
+            return {"server_url":"http://127.0.0.1:8912","dapao_stage":plan},ExecutionBlocker(None)
         if not auto_release and graph_prompt and node_id is not None:
             for node in graph_prompt.values():
                 owner = node.get("inputs", {}).get("server")
