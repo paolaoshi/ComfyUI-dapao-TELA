@@ -47,7 +47,9 @@ def _model_roots():
     return list(dict.fromkeys(str(p.resolve()) for p in roots if p.is_dir()))
 
 
-def _ensure(vram_mode="自动", auto_release=True, task_rows=None):
+def _ensure(vram_mode="自动", auto_release=True, task_rows=None, use_lora=True):
+    if not isinstance(use_lora, bool):
+        raise ValueError("LoRA 请选择开启或关闭。")
     if vram_mode not in _VRAM_MODES or not isinstance(auto_release, bool):
         raise ValueError("显存模式请选择自动、低显存或高显存，自动释放显存请使用开关。")
     root = _service_dir()
@@ -55,6 +57,8 @@ def _ensure(vram_mode="自动", auto_release=True, task_rows=None):
     from comfy.cli_args import args
     cmd = [sys.executable, "-s", "-X", "utf8", str(bridge), "--home", str(root),
            "ensure", "--comfy-port", str(args.port), "--vram-mode", _VRAM_MODES[vram_mode]]
+    if not use_lora:
+        cmd.append("--without-lora")
     if task_rows is not None:
         cmd.extend(["--task-rows", str(task_rows)])
     if not auto_release:
@@ -98,6 +102,10 @@ class DapaoTelaMagi2AutoStart:
                 "default": True, "display_name": "自动释放显存", "label_on": "开启", "label_off": "关闭",
                 "tooltip": "将释放控制接到 TelaFreeVRAM 的 server。开启时出片后释放，关闭时跳过释放。引擎解码前仍会回收采样临时显存。",
             }),
+            "use_lora": ("BOOLEAN", {
+                "default": True, "display_name": "配置中的 LoRA", "label_on": "启用", "label_off": "停用",
+                "tooltip": "开启时使用本机已配置的 LoRA。关闭只对本次任务生效，不改文件。DMD2 V3 通常用 4–6 步；关闭后建议在生成节点手动选 16 步。切换时会在空闲后重启本节点管理的 TELA 服务。",
+            }),
         }}
 
     @classmethod
@@ -105,7 +113,7 @@ class DapaoTelaMagi2AutoStart:
         # Never start a service during graph inspection or skip a later cold run.
         return float("nan")
 
-    def start(self, vram_mode="自动", auto_release=True, graph_prompt=None, node_id=None):
+    def start(self, vram_mode="自动", auto_release=True, graph_prompt=None, node_id=None, use_lora=True):
         if not auto_release and graph_prompt and node_id is not None:
             for node in graph_prompt.values():
                 owner = node.get("inputs", {}).get("server")
@@ -117,9 +125,11 @@ class DapaoTelaMagi2AutoStart:
         if vram_mode == "自动" and auto_release and graph_prompt and node_id is not None:
             from .media import estimate_task_rows
             rows = estimate_task_rows(graph_prompt, node_id)
+        options = {"task_rows": rows} if rows is not None else {}
+        if use_lora is not True:
+            options["use_lora"] = use_lora
         with _lock:
-            state = (_ensure(vram_mode, auto_release, task_rows=rows) if rows is not None
-                     else _ensure(vram_mode, auto_release))
+            state = _ensure(vram_mode, auto_release, **options)
         _log.info("[dapao-TELA] MAGI-2 %s PID=%s %s ABI=%s version=%s vram_mode=%s auto_release=%s budget=%s idle_s=%s",
                   state["action"], state["pid"], state["url"], state["abi"], state["version"],
                   vram_mode, auto_release, state.get("vram_budget"), state.get("idle_unload_seconds"))
@@ -130,6 +140,10 @@ class DapaoTelaMagi2AutoStart:
             server["dapao_vram"] = f"自动显存 · {source} · 常驻权重预算 {budget}（非显存峰值）"
             _log.info("[dapao-TELA] %s · 预估行数=%s · 启动前空闲 MiB=%s",
                       server["dapao_vram"], rows, state.get("free_vram_mib"))
+        if "lora_loaded" in state:
+            note = "LoRA 已启用" if state["lora_loaded"] else ("LoRA 已停用" if not use_lora else "未配置 LoRA")
+            server["dapao_vram"] = (server.get("dapao_vram", "") + " · " + note).lstrip(" ·")
+            _log.info("[dapao-TELA] %s", note)
         if not auto_release:
             from comfy_execution.graph import ExecutionBlocker
             return server, ExecutionBlocker(None)

@@ -99,7 +99,7 @@ def fingerprint(folder):
     return hashes
 
 
-def paths(home):
+def paths(home, without_lora=False):
     path = home / "dapao-tela.json"
     require(path.is_file(), f"缺少 {path}，请按节点仓库的 config.example.json 配置本机模型。")
     cfg = read(path)
@@ -123,7 +123,7 @@ def paths(home):
         require(file.is_file(), f"找不到 {key} 文件 {file}")
         options.extend(["--" + key, file.as_posix()])
     options.extend(["--vram-budget", cfg["vram_budget"], "--ram-budget", cfg["ram_budget"]])
-    if cfg.get("lora"):
+    if not without_lora and cfg.get("lora"):
         file = resolve(cfg["lora"])
         require(file.is_file(), f"找不到 LoRA {file}")
         options.extend(["--lora", file.as_posix() + ":" + str(float(cfg.get("lora_strength", 1))) + ":branch"])
@@ -251,10 +251,24 @@ def only_policy_changed(previous, desired):
     return bool(changed) and changed <= policy
 
 
-def ensure(home, record, vram_mode="auto", keep_loaded=False, task_rows=None):
+def lora_switch(previous, desired, without_lora, previously_disabled):
+    """Allow only removing/reinstating the single configured LoRA on an idle owned process."""
+    if without_lora == previously_disabled or not isinstance(previous, list):
+        return False
+    full, plain = (previous, desired) if without_lora else (desired, previous)
+    if full.count("--lora") != 1 or "--lora" in plain:
+        return False
+    i = full.index("--lora")
+    if i + 1 >= len(full) or not str(full[i + 1]).endswith(":branch"):
+        return False
+    stripped = full[:i] + full[i + 2:]
+    return stripped == plain or only_policy_changed(stripped, plain)
+
+
+def ensure(home, record, vram_mode="auto", keep_loaded=False, task_rows=None, without_lora=False):
     require(vram_mode in {"auto", "low", "high"}, "不支持的显存档位。")
     folder = bin_dir(home, record["name"])
-    args, env = paths(home)
+    args, env = paths(home, without_lora=True) if without_lora else paths(home)
     cmd = command(home, folder, PORT, args)
     idle_seconds = 0 if keep_loaded else 45
     cmd[cmd.index("--idle-unload-seconds") + 1] = str(idle_seconds)
@@ -293,7 +307,8 @@ def ensure(home, record, vram_mode="auto", keep_loaded=False, task_rows=None):
                 and entry.get("base_vram_budget") == args[args.index("--vram-budget") + 1]):
             cmd[budget_idx] = previous[budget_idx]
         if previous != cmd:
-            require(only_policy_changed(previous, cmd),
+            require(only_policy_changed(previous, cmd)
+                    or lora_switch(previous, cmd, without_lora, entry.get("without_lora", False)),
                     "已运行的服务与当前配置不一致，请在空闲时停止旧服务再运行。")
             restart = True
         action = "reused"
@@ -312,7 +327,7 @@ def ensure(home, record, vram_mode="auto", keep_loaded=False, task_rows=None):
             process.wait(timeout=12)
             require(not listening(PORT), "旧服务端口仍被占用，请稍后重试。")
         proc, data, entry = start(home, cmd, env, PORT)
-        entry.update(vram_mode=vram_mode,
+        entry.update(vram_mode=vram_mode, without_lora=without_lora,
                      base_vram_budget=args[args.index("--vram-budget")+1] if budget_idx is not None else None)
         try:
             write(path, entry)
@@ -327,7 +342,8 @@ def ensure(home, record, vram_mode="auto", keep_loaded=False, task_rows=None):
                 version=data["version"], abi=data["abi_version"], runtime=record["name"],
                 vram_mode=vram_mode, vram_budget=cmd[budget_idx] if budget_idx is not None else None,
                 idle_unload_seconds=idle_seconds, auto_release=not keep_loaded, restarted=restart,
-                free_vram_mib=free_mib, task_plan=bool(plan), task_rows=task_rows)
+                free_vram_mib=free_mib, task_plan=bool(plan), task_rows=task_rows,
+                lora_loaded="--lora" in cmd)
 
 
 def probe(home, name):
@@ -385,6 +401,7 @@ def main():
     parser.add_argument("--comfy-port", type=int, default=8188)
     parser.add_argument("--vram-mode", choices=("auto", "low", "high"), default="auto")
     parser.add_argument("--keep-loaded", action="store_true")
+    parser.add_argument("--without-lora", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--task-rows", type=int, default=None, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.command == "ensure":
@@ -404,6 +421,8 @@ def main():
         current = state["active"]
         if args.command == "ensure":
             hints = {"task_rows": args.task_rows} if args.task_rows is not None else {}
+            if args.without_lora:
+                hints["without_lora"] = True
             result = ensure(home, current, vram_mode=args.vram_mode, keep_loaded=args.keep_loaded, **hints)
         elif args.command == "stop":
             require(listening(PORT), "TELA 未运行。")

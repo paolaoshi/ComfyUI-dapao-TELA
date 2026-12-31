@@ -49,6 +49,36 @@ class PolicyTests(unittest.TestCase):
         data = dict(self.idle, idle_unload_seconds=seconds)
         return Mock(pid=91), data, dict(pid=91, params=cmd)
 
+    def test_disable_lora_does_not_check_or_replace_the_configured_file(self):
+        self.cmd.extend(["--lora", "demo.safetensors:1.0:branch"])
+        self.process.cmdline.return_value = self.cmd.copy()
+        state = mgr.ensure(self.home, self.record, without_lora=True)
+        mgr.paths.assert_called_once_with(self.home, without_lora=True)
+        self.assertFalse(state["lora_loaded"])
+        self.assertTrue(state["restarted"])
+        self.assertNotIn("--lora", mgr.start.call_args.args[1])
+        self.assertTrue(mgr.write.call_args.args[1]["without_lora"])
+
+    def test_restore_lora_after_single_run(self):
+        self.entry["without_lora"] = True
+        self.options.extend(["--lora", "demo.safetensors:1.0:branch"])
+        state = mgr.ensure(self.home, self.record)
+        self.assertTrue(state["lora_loaded"])
+        self.assertTrue(state["restarted"])
+        self.assertFalse(mgr.write.call_args.args[1]["without_lora"])
+
+    def test_switch_cannot_replace_model_or_stop_busy_service(self):
+        full = self.cmd + ["--lora", "demo:1.0:branch"]
+        self.assertFalse(mgr.lora_switch(full, self.cmd[:-1] + ["different"], True, False))
+        self.assertFalse(mgr.lora_switch(self.cmd, full, False, False))
+        self.assertFalse(mgr.lora_switch(full + ["--lora", "other"], self.cmd, True, False))
+        self.cmd[:] = full
+        self.process.cmdline.return_value = full
+        self.idle["jobs_in_progress"] = 1
+        with self.assertRaises(RuntimeError):
+            mgr.ensure(self.home, self.record, without_lora=True)
+        self.process.terminate.assert_not_called()
+
     def test_unchanged_default_reuses_without_restart(self):
         state = mgr.ensure(self.home, self.record)
         self.assertEqual((state["action"], state["vram_mode"], state["vram_budget"]),
@@ -142,6 +172,16 @@ class NodeAndCliTests(unittest.TestCase):
     def setUp(self):
         self.state = dict(protocol=1, ready=True, url=mgr.url(mgr.PORT), action="reused",
                           pid=45, version="fixture", abi=5)
+
+    def test_no_lora_switch_and_receipt(self):
+        node = magi2.DapaoTelaMagi2AutoStart()
+        self.assertIs(node.INPUT_TYPES()["optional"]["use_lora"][1]["default"], True)
+        with patch.object(magi2, "_check_upstream"), patch.object(
+                magi2, "_ensure", return_value=dict(self.state, lora_loaded=False)) as ensure:
+            render, release = node.start(use_lora=False)
+            ensure.assert_called_once_with("自动", True, use_lora=False)
+            self.assertIn("LoRA 已停用", render["dapao_vram"])
+            self.assertEqual(render, release)
 
     def test_defaults_pass_the_server_to_both_outputs(self):
         node = magi2.DapaoTelaMagi2AutoStart()
