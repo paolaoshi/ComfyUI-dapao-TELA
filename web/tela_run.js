@@ -324,11 +324,12 @@ export function mountStudio(n,refreshMedia){
     };
     resolution.onchange=()=>{if(resolution.value==="custom"){ratio.value="custom";storeSize();ui("width").focus();}else resize();};
     let signature="",status="",lastSeed=Number.isInteger(n.properties?.dapao_last_seed)?n.properties.dapao_last_seed:null,active=false,lastID="";
+    let currentShot="";
     function message(title,detail,completed=0,total=0){
         const meter=el(".live progress");
         meter.hidden=!(total>0);
         if(!meter.hidden){meter.max=total;meter.value=completed;}
-        el(".live strong").textContent=title;el(".live small").textContent=detail;
+        el(".live strong").textContent=(active&&currentShot?currentShot+" · ":"")+title;el(".live small").textContent=detail;
     }
     function downstream(type,node){
         return n.graph?._nodes?.find(x=>x.type===type&&upstream(x,"video")===node);
@@ -339,12 +340,14 @@ export function mountStudio(n,refreshMedia){
     function draw(force=false){
         const target=branch();
         if(target)syncOutput(target);
-        const sig=JSON.stringify([enabled(),get(target,"output_size"),...keys.map(k=>[val(k),wired(n,k)])]);
+        let cutting=false;
+        try{cutting=JSON.parse(val("assets")||"{}").page==="shots";}catch{}
+        const sig=JSON.stringify([cutting,enabled(),get(target,"output_size"),...keys.map(k=>[val(k),wired(n,k)])]);
         if(!force&&sig===signature)return;
         signature=sig;
         restoreSize();
         const [w,h]=sides(),fps=Number(val("fps")),sec=Number(val("seconds")),req=Math.ceil(sec*fps-1e-6);
-        const frames=fps===12.5?Math.min(373,1+4*Math.round((sec*fps-1)/4)):2+4*Math.ceil((req-2)/4);
+        const frames=cutting?req:fps===12.5?Math.min(373,1+4*Math.round((sec*fps-1)/4)):2+4*Math.ceil((req-2)/4);
         el(".preview").textContent=w+" × "+h+"　·　"+(w*h/1e6).toFixed(3)+" MP　·　"+fps+" 帧/秒　·　"+frames+" 帧　·　预计 "+(frames/fps).toFixed(2)+" 秒";
         for(const e of box.querySelectorAll("[data-k]")){
             const k=e.dataset.k;
@@ -450,9 +453,9 @@ export function mountStudio(n,refreshMedia){
     }
     listen("dapao.tela.stage",ev=>{
         if(!ours(ev.node))return;
-        lastID=ev.prompt_id;active=true;phase=ev.stage;timing=null;saveSince=0;stageSince=performance.now();
-        const label={media:"正在检查素材和原片",base:"正在加载模型",refine:"正在精修原片"};
-        message(label[phase],phase==="refine"?"已取得原片，正在处理画面。":phase==="media"?"检查缓存，按需编码素材和提示词。":"采样开始后显示每一步耗时。");
+        lastID=ev.prompt_id;active=true;phase=ev.stage;currentShot=ev.shot||"";timing=null;saveSince=0;stageSince=performance.now();
+        const label={join:"正在合成各镜头",media:"正在检查素材和原片",base:"正在加载模型",refine:"正在精修原片"};
+        message(label[phase],phase==="join"?"按切入时间保存画面和声音。":phase==="refine"?"已取得原片，正在处理画面。":phase==="media"?"检查缓存，按需编码素材和提示词。":"采样开始后显示每一步耗时。");
     });
     listen("dapao.tela.sampling",ev=>{
         if(!active||saveSince||phase!=="base"||!same(ev.node,n.id)||!thisRun(ev))return;
@@ -474,6 +477,7 @@ export function mountStudio(n,refreshMedia){
         const id=ev.display_node??ev.node;
         if(active&&!thisRun(ev))return;
         if(ours(id)){
+            currentShot="";
             const k=ev.output?.stage?.[0];
             if(ev.output?.seed?.length){lastSeed=ev.output.seed[0];n.properties.dapao_last_seed=lastSeed;draw(true);}
             if(k==="refine")phase="refine";

@@ -81,6 +81,33 @@ const icons={
     audio:'<path d="M9 18V5l11-2v13M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2.4"/><ellipse cx="17" cy="16" rx="3" ry="2.4"/>',
     add:'<path d="M12 16V3M7 8l5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/>'
 };
+const cutsCSS=`
+.shotPanel{display:grid;gap:6px;min-width:0}
+.shotHead,.shotLine,.shotRefs{display:flex;align-items:center;gap:8px;min-width:0}
+.shotHead{padding:0 2px}.shotHead .link{padding:3px 6px;font-size:12px}
+.shotHead .link:first-of-type{margin-left:auto}
+.shotRows{display:grid;gap:5px;min-width:0;max-height:159px;overflow:auto}
+.shotRows .shotEmpty{min-height:92px}.shotLine{padding:5px;background:#16232f;border:1px solid var(--edge);border-radius:6px}
+.shotThumb{flex:none;width:78px;height:60px;background:#0d1720;padding:0;overflow:hidden}
+.shotThumb img{width:100%;height:100%;object-fit:cover}
+.shotThumb:hover img,.shotThumb:focus-visible img{object-fit:contain}
+.shotClock{display:grid;flex:none;min-width:120px;gap:1px;line-height:1.3;font-size:12px}
+.shotClock small{font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.shotClock input{margin-left:5px;width:70px;padding:2px 4px}
+.shotLine textarea{flex:1;resize:none;min-width:70px;height:60px;padding:6px 8px;border:1px solid #345063;border-radius:5px;color:inherit;background:#101b26;font:inherit}
+.shotLine textarea:focus{outline:1px solid #64abbb}
+.shotTools{display:grid;grid-template-columns:repeat(3,24px);font-size:12px}
+.shotTools button{padding:3px 0}.shotTools .link{grid-column:1/-1}
+.shotRefs{overflow-x:auto;align-items:stretch}
+.shotRefs .commonAdd{flex:1;min-width:114px;min-height:40px;flex-direction:row;gap:9px}
+.shotRefs .commonAdd:not(:only-child){max-width:117px;flex-direction:column;gap:2px}
+.shotRefs .card{flex:none;width:121px}
+.shotRefs .card .media{height:60px}.shotRefs .card .name{min-height:23px}
+.shotRefs .audioRow{height:24px}.shotRefs .audioRow select{max-width:100%}
+.shotRefs .commonAdd small{white-space:normal}
+.depot.over .shotPanel .drop{border-color:#5a8799}
+
+`;
 function glyph(name){
  const el=elem('span','icon');
  el.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round">'+icons[name]+'</svg>';
@@ -103,7 +130,7 @@ function mount(node){
  }
  if(node.comfyClass===STUDIO)mountStudio(node,()=>panels.get(node)?.());
  const host=elem('div','dapao-tela-media'),root=host.attachShadow({mode:'open'});
- root.append(elem('style','',css+firstFrameCSS));
+ root.append(elem('style','',css+firstFrameCSS+cutsCSS));
  const widget=node.addDOMWidget('tela_media_panel','dapaoTelaMedia',host,{serialize:false,hideOnZoom:false,
   getHeight:()=>PANEL_HEIGHT,getMinHeight:()=>PANEL_HEIGHT,getMaxHeight:()=>PANEL_HEIGHT,
   surfaces:{canvas:'shown',vueNode:'shown',panel:'never'}});
@@ -145,10 +172,10 @@ function mount(node){
    const a=get(),p=plan(a),s=stageValues(),seq=s[0]?.startsWith("分段续拍"),draft=s[0]?.startsWith("①");
    const replay=/^(②|只修接缝|成片二阶)/.test(s[0]||"");
    const f=draft?12.5:Number(val("fps")),ext=linked('extra_refs')&&p.refs;
-   const target=Number(val('seconds')),span=Math.min(target,+s[2]||5);
+   const cutMode=a.page==='shots',target=cutMode?shotTimes(a).span:Number(val('seconds')),span=Math.min(target,+s[2]||5);
    const pad=seq&&target>span?Number(s[3]||0):0;
    const t=seq?span:target,tail=Number(f===25);
-   const n=draft?Math.min(373,1+4*Math.round((t*12.5-1)/4)):Math.ceil(t*f-1e-6)+(target>span&&seq?2*pad+1:0);
+   const n=draft?Math.min(373,1+4*(cutMode?Math.ceil((t*12.5-1)/4-1e-6):Math.round((t*12.5-1)/4))):Math.ceil(t*f-1e-6)+(target>span&&seq?2*pad+1:0);
    const depth=Math.max(2,1+Math.ceil((n-1-tail)/4));
    const grid=draft&&/^(横版|竖版)/.test(s[1])?1792:val("width")*val("height")/256;
    const goal=depth*grid+Math.ceil((4*(depth-1)+1+tail)*44100/(f*1024));
@@ -164,7 +191,8 @@ function mount(node){
      vs.push({area:m?.pixels?Math.floor(m.pixels/256):1792,deep:1+Math.ceil((Math.round(len*12.5)-1)/4)});
     }
    }
-   const text=1024+new TextEncoder().encode(val('prompt')||'').length+256*images+512*vs.length;
+   const local=cutMode?Math.max(0,...a.shots.map(x=>new TextEncoder().encode(x.prompt||'').length+2)):0;
+   const text=1024+local+new TextEncoder().encode(val('prompt')||'').length+256*images+512*vs.length;
    const fixed=goal+images*4200+audio+text,max=262143;
    const cost=g=>vs.reduce((total,x)=>total+x.deep*Math.min(x.area,g),0);
    let cap=({half:896,quarter:448})[policy]||1792;
@@ -178,7 +206,7 @@ function mount(node){
     (seq?"按每段目标时长和余帧估算，实际分镜长度和文字会变。":"")+
     (ext?"外接参考未计入。":"")+(missing?"时长未读到的素材暂按 30 秒估算。":"")+
     (goal>=max?"仅目标已超限，请缩短时长或降低输出尺寸。":left<0?"有超限风险。可缩短参考选段或减少图片。":"文字与媒体按保守值预留，以实际编码为准。");
-   return {label:replay?"复用历史":(seq?"单段约 ":"预计 ")+Math.ceil(total*100/max)+"%",warn:!replay&&left<0,
+   return {label:replay?"复用历史":(cutMode?"最长镜头约 ":seq?"单段约 ":"预计 ")+Math.ceil(total*100/max)+"%",warn:!replay&&left<0,
      details:replay?[]:[["单次上限",max],["目标画面和声音",goal],["参考图片估算",images*4200],["参考视频估算",cost(1792)+" → "+cost(cap)],["参考音频估算",audio],["图文编码预留",text],[left<0?"预计超出":"预计剩余",Math.abs(left)]],note,replay};
  }
  function capacityDialog(){
@@ -201,12 +229,12 @@ function mount(node){
   count.textContent=Array.from(text).length+' 字';
   const code=['T2V','I2V','R2V','I2V + R2V'][MODE.indexOf(p.mode)];
   const guide=val('track')!==TRACK[0],n=p.items.length;
-  const title=elem('b','',code+' · '+p.mode);
-  title.title=p.auto?'跟随首帧和启用的参考自动切换':'手动指定，可在设置中恢复智能识别';
+  const cuts=a.page==='shots',title=elem('b','',cuts?'多图切镜 · '+a.shots.length+' 镜':code+' · '+p.mode);
+  title.title=cuts?"每张镜头图单独起拍，共用参考不切镜":p.auto?'跟随首帧和启用的参考自动切换':'手动指定，可在设置中恢复智能识别';
   const start=stageValues(),draft=start[0]?.startsWith("①"),refine=start[0]?.startsWith("②"),rejoin=start[0]?.startsWith("只修接缝"),movie=start[0]?.startsWith("成片二阶");
   const wh=draft&&start[1]?.startsWith("横版")?"896×512":draft&&start[1]?.startsWith("竖版")?"512×896":val("width")+"×"+val("height");
   const f=draft?12.5:Number(val('fps')),requested=Math.ceil(f*Number(val('seconds'))-1e-6),baseLen=1+Number(f===25);
-  const frames=draft?Math.min(373,1+4*Math.round((Number(val("seconds"))*12.5-1)/4)):baseLen+4*Math.ceil((requested-baseLen)/4);
+  const frames=cuts?requested:draft?Math.min(373,1+4*Math.round((Number(val("seconds"))*12.5-1)/4)):baseLen+4*Math.ceil((requested-baseLen)/4);
   const seq=start[0]?.startsWith("分段续拍");
   const meta=elem('span','',node.comfyClass===STUDIO?wh+" · "+f+" fps · "+frames+" 帧 · "+seconds(frames/f)+" 秒":movie?"1080P 二阶 · 复用 720P 分段":rejoin?"只修接缝 · 不读当前素材":seq?wh+" · "+f+" fps · "+Math.ceil(Number(val("seconds"))/Number(start[2]||5))+"段 / "+val("seconds")+"秒":refine?'只精修 · 不读新素材':wh+' · '+f+' fps · '+seconds(frames/f)+'s');
   meta.title='预计原生输出 '+frames+' 帧';
@@ -224,6 +252,12 @@ function mount(node){
   const c=estimate(a.budget||"keep");
   meter.hidden=c.replay;meter.textContent="容量 "+c.label;meter.title=c.note+" 点击设置参考视频预处理。";
   meter.style.color=c.warn?"#ffb16b":"#78d5e4";
+  if(cuts){
+   warning=shotTimes(a).warning||warning;
+   if(!warning&&!text.trim()&&a.shots.some(r=>!r.prompt?.trim()))warning="请写全片提示词，或为每镜写动作";
+   if(!warning&&a.shots.some(r=>Array.from((r.prompt||'').matchAll(tagRE)).some(m=>+m[1]>n||+m[1]===0)))warning="请检查镜头里的参考编号";
+   info="各镜独立起拍 · "+info;
+  }
   const msg=warning||notice||info;
   status.textContent=msg;status.title=msg;status.className=warning||bad?'warn':'';
  }
@@ -250,21 +284,44 @@ function mount(node){
    fn(a);
    if(retag&&before.length){
     const after=plan(a).items;
-    const updated=old.replace(tagRE,(s,i)=>{
+    const retagText=text=>text.replace(tagRE,(s,i)=>{
      const prev=before[+i-1];if(!prev)return s;
      const k=after.indexOf(prev);
      if(k<0){notice='已移除失效的 '+s+' 标签，请核对提示词。';return '';}
      return 'ref_'+(k+1);
     });
+    const updated=retagText(old);
+    if(a.page==='shots')for(const shot of a.shots)shot.prompt=retagText(shot.prompt||'');
     if(updated!==old)set('prompt',updated);
    }
    set('assets',JSON.stringify(a));
   },msg);
  }
+ function cutPage(next,a){
+  const remember=()=>({prompt:val("prompt"),mode:val("mode"),track:val("track")});
+  const apply=v=>{
+   set("prompt",v.prompt||"");set("mode",v.mode||AUTO);set("track",v.track||TRACK[0]);
+   delete v.mode;delete v.prompt;delete v.track;
+   set("assets",JSON.stringify(v));caret=null;
+  };
+  if(next==="shots"){
+   const saved=a.cutDraft;delete a.cutDraft;
+   const state=saved||{version:1,page:"shots",items:[],shots:[],first:"",guide:""};
+   state.back={...a,...remember()};apply(state);
+   return;
+  }
+  const back=a.back||{version:1,page:"basic",items:[],first:"",guide:""};
+  delete a.back;
+  back.cutDraft={...a,...remember()};apply(back);
+ }
  function page(next){
-  const a=get();if(a.page===next)return;
+  let a=get();if(a.page===next)return;
+  if(next==="shots"||a.page==="shots"){
+   mutate(()=>cutPage(next,a));
+   a=get();if(a.page===next)return;
+  }
   mutate(()=>{
-   const alt=a.other;delete a.other;
+   const cuts=a.cutDraft;delete a.cutDraft;const alt=a.other;delete a.other;
    const snap={...a,prompt:val('prompt'),mode:val('mode'),track:val('track')};
    // Carry plain text to a new page only when it doesn't contain source-bound references.
    const oldText=val('prompt')||'';
@@ -272,7 +329,7 @@ function mount(node){
    const state=alt?.page===next?{...alt}:{version:1,page:next,items:[],first:'',guide:'',prompt:draft,mode:AUTO,track:TRACK[0]};
    set('prompt',state.prompt||'');set('mode',state.mode||AUTO);set('track',state.track||TRACK[0]);
    delete state.prompt;delete state.mode;delete state.track;
-   set('assets',JSON.stringify({...state,other:snap}));caret=null;
+   set('assets',JSON.stringify({...state,other:snap,cutDraft:cuts}));caret=null;
   });
  }
  function selection(){
@@ -321,7 +378,15 @@ function mount(node){
   }
   el.append(tag);return el;
  }
+ let shotEditor=null;
+ editor.onfocus=()=>{shotEditor=null;};
  function insert(tag,rec){
+  if(rec&&shotEditor?.isConnected&&root.contains(shotEditor)){
+   const box=shotEditor;
+   box.setRangeText(tag+" ",box.selectionStart,box.selectionEnd,"end");
+   box.oninput();box.focus();node.graph?.change?.();
+   return;
+  }
   if(linked('prompt'))return signal('提示词已外接',true);
   const range=caret&&editor.contains(caret.commonAncestorContainer)?caret:null;
   editor.focus();
@@ -341,7 +406,7 @@ function mount(node){
 
 
  function pick(action,kind,index){
-  const input=elem('input');input.type='file';input.multiple=action==='add';
+  const input=elem('input');input.type='file';input.multiple=action==='add'||action==='shots';
   input.accept=kind?ACCEPT[kind]+(action==='guide'?',video/*':''):Object.values(ACCEPT).join(',');
   input.onchange=()=>upload([...input.files],action,kind,index);input.click();
  }
@@ -373,6 +438,10 @@ function mount(node){
   if(pending)return signal("素材正在上传，请稍后再试",true);
   if(!files.length)return signal("没有读到文件，请从文件夹拖入或点击选择",true);
   let {action,kind,index}=bindings.get(target)||{action:"add"};
+  if(action==="shots"||action==="shotReplace"){
+   if(files.some(f=>cat(f)!=="image")||(action==="shotReplace"&&files.length!==1))return signal("镜头只接受图片，替换时请选一张。其他素材放共用参考。",true);
+   upload(files,action,kind,index).catch(err=>signal(err.message||"上传失败",true));return;
+  }
   if(action==="first"&&target.closest(".frameSlot")&&(files.length!==1||cat(files[0])!=="image")){
    return signal("固定首帧请放一张图片，其他素材放到右侧参考区。",true);
   }
@@ -401,20 +470,21 @@ function mount(node){
   if(!path.includes(host)&&path.some(v=>v?.isContentEditable||["TEXTAREA","INPUT"].includes(v?.tagName)))return;
   const files=receive(e.clipboardData);
   if(!files.length)return;
-  const hovered=root.querySelector(".card:hover,.drop:hover");
+  const hovered=root.querySelector(".card:hover,.drop:hover,.shotThumb:hover")||root.querySelector(".shotRows:hover,.shotHead:hover");
   e.preventDefault();e.stopImmediatePropagation();
   const slot=hovered||path.find(v=>bindings.has(v));
-  attach(files,slot?.matches(".drop,.frameSlot .card")?slot:depot);
+  attach(files,slot?.matches(".drop,.frameSlot .card,.shotThumb,.shotRows,.shotHead")?slot:depot);
  }
  const listeners={dragenter:captureDrop,dragover:captureDrop,drop:captureDrop,dragleave:clearDrop,dragend:clearDrop,paste:capturePaste};
  for(const [name,handler]of Object.entries(listeners))window.addEventListener(name,handler,true);
  async function upload(files,action='add',kind=null,index){
   if(!files.length||pending)return;
   if(files.length>1&&['first','sound'].includes(action)){action='add';kind=null;}
-  if(action!=='add'&&files.length!==1){signal('替换时请选择一个文件',true);return;}
+  if(action!=='add'&&action!=='shots'&&files.length!==1){signal('替换时请选择一个文件',true);return;}
   const incoming=files.map(f=>cat(f));
   if(action==='first'&&incoming[0]!=='image'){action='add';kind=null;}
   if(action==='sound'&&incoming[0]!=='audio'){action='add';kind=null;}
+  if(action==='shots'&&get().shots.length+files.length>30)return signal("最多 30 镜，每镜至少 1 秒。",true);
   const a=get(),before=val('assets'),added=[],counts={image:0,video:0,audio:0};
   for(const r of active(a))counts[r.kind]++;
   const errors=[];
@@ -440,7 +510,9 @@ function mount(node){
   if(before!==val('assets'))return signal('上传时素材已改变，请重试',true);
   if(added.length)modify(a=>{
    const one=added[0];
-   if(action==='replace'){const m=a.items[index];m.file=one.file;delete m.clip;}
+   if(action==='shots')a.shots.push(...added.map(m=>({file:m.file,prompt:""})));
+   else if(action==='shotReplace')a.shots[index].file=one.file;
+   else if(action==='replace'){const m=a.items[index];m.file=one.file;delete m.clip;}
    else if(action==='dub'){const m=a.items[index];m.dub=one.file;m.sound='replace';delete m.dubClip;}
    else if(action==='guide'){a.guide=one.file;delete a.guideClip;if(val('track')===TRACK[0])set('track',TRACK[1]);}
    else if(action==='first')a.first=one.file;
@@ -582,7 +654,9 @@ function mount(node){
   const ops=elem('div','row buttons');ops.style.justifyContent='flex-start';
   ops.append(command('替换文件',()=>pick(rec.role||'replace',rec.kind,rec.i)));
   if(rec.kind==='image'){
-    ops.append(command(rec.role?'改作参考图':'设为首帧',()=>role(rec,rec.role?'ref':'first')));
+    if(get().page==='shots'){
+     ops.append(command('设为镜头',()=>modify(a=>{dropItem(rec,a);a.shots.push({file:rec.file,prompt:""});})));
+    }else ops.append(command(rec.role?'改作参考图':'设为首帧',()=>role(rec,rec.role?'ref':'first')));
     ops.append(command('查看大图',()=>inspect(rec.file,'image')));
   }else ops.append(command('截取与预览',()=>inspect(rec.file,rec.kind,rec.clip,clip=>modify(a=>{if(rec.role)a.guideClip=clip;else a.items[rec.i].clip=clip;}),!rec.role)));
   if(rec.kind==='video'){
@@ -725,7 +799,7 @@ function mount(node){
   const form=elem('div','choice');
   const modes=[[AUTO,AUTO],...MODE.map(t=>[t,t])];
   const mode=selectList(modes,val('mode'),()=>{},'手动指定模式');
-  form.append(elem('span','','生成模式'),mode);
+  if(get().page!=='shots')form.append(elem('span','','生成模式'),mode);
   const models={};
   if(node.comfyClass!==STUDIO)for(const [key,label] of [['text_encoder','参考编码器'],['vae','图像 VAE'],['audio_decoder','音频 VAE']]){
    const input=elem('input');input.value=val(key);input.disabled=linked(key);models[key]=input;form.append(elem('span','',label),input);
@@ -750,6 +824,96 @@ function mount(node){
   },'primary'));
   w.append(form,elem('small','','默认根据素材识别生成方式。留空表示使用默认值。'),r);
  }
+ function shotTimes(a){
+  const rows=a.shots||[],fps=Number(val('fps')),sec=Number(val('seconds'));
+  const n=rows.length,total=Math.ceil(fps*sec-1e-6),points=[0];
+  let last=0,warning="";
+  if(n<2)warning='请添加至少两张镜头图';
+  for(let i=1;i<=n;i++){
+   if(i<n&&rows[i].at==null)continue;
+   const next=i===n?total:Math.round(Number(rows[i].at)*fps);
+   for(let j=last+1;j<=i;j++){
+    points[j]=points[last]+Math.round((next-points[last])*(j-last)/(i-last));
+    if(!Number.isFinite(points[j])||points[j]-points[j-1]<Math.ceil(fps))warning="按顺序填切入秒，每镜至少 1 秒";
+   }
+   last=i;
+  }
+  const spans=rows.map((_,i)=>points[i+1]-points[i]);
+  const range=i=>seconds(points[i]/fps)+" – "+seconds(points[i+1]/fps)+" 秒";
+  return {warning,range,span:n&&!warning?Math.max(...spans)/fps:sec,total};
+ }
+ function shotsPanel(a,make,guide){
+  const wrap=elem('div','shotPanel'),head=elem('div','shotHead'),rows=elem('div','shotRows');
+  const list=a.shots||[],t=shotTimes(a);
+  const last=a.back?.page==='refs'?a.back:a.back?.other?.page==='refs'?a.back.other:null;
+  const pickShots=()=>pick('shots','image');
+  head.append(elem('b','','镜头图'),elem('small','','每图开一镜 · 切入秒留空均分'));
+  if(!list.length&&!a.items.length&&!a.guide&&(last?.first||last?.items?.length)){
+   head.append(button('沿用全能参考素材',()=>modify(data=>{
+    data.items=JSON.parse(JSON.stringify(last.items||[]));
+    if(last.first)data.shots=[{file:last.first,prompt:""}];
+    if(last.guide){data.guide=last.guide;data.guideClip=last.guideClip;set('track',last.track||TRACK[1]);}
+   },'已带入素材，点参考图文件名可改为镜头图。'),'link','带入原首帧和参考素材，参考素材会放在共用参考区。'));
+  }
+  const add=button('＋ 添加镜头',pickShots,'link','点击、拖入或粘贴镜头图，支持多选');
+  drag(add,'shots','image');drag(head,'shots','image');drag(rows,'shots','image');
+  head.append(add);wrap.append(head);
+  const storeText=(i,patch)=>{
+   const v=get();if(v.page!=='shots'||v.shots?.[i]?.file!==list[i].file)return;
+   Object.assign(v.shots[i],patch);
+   set('assets',JSON.stringify(v));key=signature();check();
+   node.setDirtyCanvas(true,true);
+  };
+  list.forEach((row,i)=>{
+   const rowEl=elem('div','shotLine'),pic=button('',()=>pick('shotReplace','image',i),'shotThumb','替换镜头 '+(i+1)+' · '+base(row.file));
+   const img=elem('img');img.alt='镜头 '+(i+1);img.src=view(row.file);pic.append(img);
+   drag(pic,'shotReplace','image',i);
+   img.onerror=()=>{pic.title="找不到镜头图片，点击重新选择";img.alt="重新选图";};
+   const details=elem('div','shotClock'),time=elem('small','range',t.range(i));
+   details.append(elem('b','','镜头 '+(i+1)),time);
+   if(i){
+    const field=elem('input');field.type='number';field.step='0.01';field.min=0;field.max=Number(val('seconds'));field.placeholder='均分';field.value=row.at??"";
+    field.setAttribute('aria-label','镜头 '+(i+1)+' 切入秒');
+    field.oninput=()=>{
+     const num=field.value===""?null:field.valueAsNumber;
+     if(num!==null&&!Number.isFinite(num))return;
+     storeText(i,{at:num});
+     const now=shotTimes(get());
+     rows.querySelectorAll(".range").forEach((e,j)=>{e.textContent=now.range(j);});
+    };
+    field.onchange=()=>node.graph?.change?.();
+    const line=elem('label','','切入秒');line.append(field);details.append(line);
+   }else details.append(elem('small','','从 0 秒开始'));
+   const text=elem('textarea');text.value=row.prompt||"";
+   text.setAttribute('aria-label','镜头 '+(i+1)+' 动作和对白');
+   text.placeholder='本镜动作、运镜和对白，可留空';
+   text.onfocus=()=>{shotEditor=text;};
+   text.oninput=()=>storeText(i,{prompt:text.value});
+   text.onchange=()=>node.graph?.change?.();
+   const tools=elem('div','shotTools');
+   const move=d=>modify(v=>{
+    const other=v.shots[i+d],current=v.shots[i];
+    v.shots[i]={...other,at:current.at};
+    v.shots[i+d]={...current,at:other.at};
+   });
+   const up=button("↑",()=>move(-1),'','上移镜头'),down=button("↓",()=>move(1),'','下移镜头');
+   up.disabled=!i;down.disabled=i===list.length-1;
+   const removeShot=v=>{v.shots.splice(i,1);if(!i&&v.shots.length)delete v.shots[0].at;};
+   tools.append(up,down,button('×',()=>modify(removeShot),'','移除镜头'),
+    button('作参考',()=>modify(v=>{removeShot(v);v.items.push({kind:"image",file:row.file,enabled:true});}),'link','改作共用参考，不再单独起拍'));
+   rowEl.append(pic,details,text,tools);rows.append(rowEl);
+  });
+  if(!list.length)rows.append(blank('添加镜头图','按镜头顺序选图，也可以拖入或粘贴','shots','image','shotEmpty'));
+  wrap.append(rows);
+  const refs=elem('div','shotRefs');
+  const common=blank('共用参考',a.items.length||guide?'点击或拖入':'四视图、场景、视频或声音放这里，不会另起镜头','add',null,'commonAdd');
+  refs.append(common);
+  a.items.forEach((m,i)=>refs.append(make(m,i)));
+  if(guide)refs.append(guide);
+  wrap.append(refs);
+  return wrap;
+ }
+
  function frameSlot(a,first,enabled){
   const slot=elem('div','frameSlot');
   slot.append(first||blank('固定首帧','点击或拖入开场图','first','image'));
@@ -773,10 +937,17 @@ function mount(node){
  }
  function render(){
   if(disposed||pending)return;
+  shotEditor=null;
   const a=get(),basic=a.page==='basic',p=plan(a),was=depot.querySelector('.shelf')?.scrollTop||0;
   key=signature();
   tabs.replaceChildren();
-  for(const [id,title] of [['basic','首帧 / 文生视频'],['refs','全能参考']]){
+  const cuts=a.page==='shots',pages=[['basic','首帧 / 文生视频'],['refs','全能参考']];
+  if(node.comfyClass===STUDIO)pages.push(['shots','多图切镜']);
+  caption.querySelector('strong').textContent=cuts?'全片提示词 · 各镜共用':'提示词';
+  editor.dataset.hint=cuts?'写各镜共同的人物、风格和声音。动作与对白填在各镜旁边。':'描述主体、动作、镜头和声音…\n点击参考素材，在光标处插入编号。';
+  const scroll=depot.querySelector('.shotRows')?.scrollTop||0;
+  const beforeRows=depot.querySelectorAll('.shotLine').length;
+  for(const [id,title] of pages){
    const b=button(title,()=>page(id),id===a.page?'on':'');
    b.setAttribute('aria-pressed',String(id===a.page));tabs.append(b);
   }
@@ -787,7 +958,8 @@ function mount(node){
    return tile({...m,i},idx?'ref_'+idx:'未启用',idx,!idx);
   };
   const children=[];
-  if(basic&&a.items.length<=1&&a.items.every(m=>m.kind==='audio')&&!(guide&&a.items.length)){
+  if(cuts)children.push(shotsPanel(a,make,guide));
+  else if(basic&&a.items.length<=1&&a.items.every(m=>m.kind==='audio')&&!(guide&&a.items.length)){
    const both=elem('div','duo');
    both.append(first||blank('首帧','留空可直接文生','first','image'),
        guide||(a.items.length?make(a.items[0],0):blank('参考音频','可选 · 拖入或点击','sound','audio')));
@@ -798,7 +970,7 @@ function mount(node){
    a.items.forEach((m,i)=>shelf.append(make(m,i)));
    if(guide)shelf.append(guide);
    const any=shelf.childElementCount>0;
-   const add=blank(any?'添加参考':'添加参考素材',any?'拖放或点击':'图片、视频、音频放这里，不会自动设为首帧','add',null,any?'mini':'wide');
+   const add=blank(any?'添加参考':'添加参考素材',any?'拖放或点击':node.comfyClass===STUDIO?'图片、视频、音频放这里。逐图开场请选「多图切镜」':'图片、视频、音频放这里，首帧请放左侧','add',null,any?'mini':'wide');
    if(any){shelf.append(add);refs.append(shelf);}
    else refs.append(add);
    const count=elem('div','audioRow');
@@ -808,6 +980,7 @@ function mount(node){
    children.push(multi);
   }
   depot.replaceChildren(...children);
+  const shotRows=depot.querySelector('.shotRows');if(shotRows)shotRows.scrollTop=beforeRows&&beforeRows<a.shots.length?shotRows.scrollHeight:scroll;
   const shelf=depot.querySelector('.shelf');if(shelf)shelf.scrollTop=was;
   footer.replaceChildren(status,meter,button('高级设置',settings,'link'));
   paintPrompt(a);check();

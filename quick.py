@@ -103,7 +103,7 @@ def lookup(home, signature):
         data=mgr.read(path)
         if data.get("version")!=1 or data["signature"]!=signature or not ref.IDENT.fullmatch(data["id"]):
             raise ValueError()
-        if data["kind"] not in ("latent","video") or data["filename"]!=data["id"]+"_base.mp4":
+        if data["kind"] not in ("latent","video","shots") or data["filename"]!=data["id"]+"_base.mp4":
             raise ValueError()
         return data
     except (KeyError,TypeError,ValueError,OSError,AttributeError) as e:
@@ -215,13 +215,13 @@ def refine(home,record,method,strength,model,adapter):
         return out,info
 
 
-def _stage(node_id,stage):
+def _stage(node_id,stage,shot=""):
     if node_id is None:
         return
     from server import PromptServer
     instance=PromptServer.instance
     if instance is not None and instance.client_id:
-        instance.send_sync("dapao.tela.stage",{"node":str(node_id),"stage":stage,
+        instance.send_sync("dapao.tela.stage",{"node":str(node_id),"stage":stage,"shot":shot,
                            "prompt_id":getattr(instance,"last_prompt_id",None)},instance.client_id)
 
 
@@ -297,7 +297,7 @@ class DapaoTelaMagi2Studio:
     FUNCTION="prepare"
     RETURN_TYPES=("VIDEO","DAPAO_ORIGINAL")
     RETURN_NAMES=("原片","精修数据")
-    DESCRIPTION="写提示词或直接放入图片、视频、音频。初次生成后保留种子与输入，再运行即可精修。"
+    DESCRIPTION="全能参考只固定开场。多图切镜按每张镜头图分别起拍。开启精修后自动保存两版，固定输入可复用原片。"
 
     @staticmethod
     def _options():
@@ -349,34 +349,50 @@ class DapaoTelaMagi2Studio:
                                     spark_topk=spark_topk if spark_enabled else 0.0,**options)[0]
         started=time.monotonic()
         _stage(node_id,"media")
-        data=DapaoTelaMagi2Media().route(mode,track,assets,prompt,width,height,seconds,fps,
-                    advanced=adv,server=config,text_encoder=text_encoder,vae=vae,audio_decoder=audio_decoder)
-        job=data[1]["dapao_stage"]
-        sig=job["signature"]
-        record=lookup(home,sig)
-        reused=record is not None
-        if reused:
-            out=ref.output_dir()/record["filename"]
-            if not out.exists() and record['kind']=='latent':
-                folder,info=ref.take_record(home,record["id"])
-                out=ref._publish(folder/"base.mp4",info["preview"])
-            if not out.is_file() or record.get("sha256") and ref.file_hash(out)!=record["sha256"]:
-                raise ValueError("原片缺失或已被替换。请恢复原片或换种子重新生成。")
-            LOG.info("[dapao-TELA] 原片可用，已跳过编码和主模型。")
+
+        def one(mode,track,assets,prompt,seconds,guide=None,shot=""):
+            shot_started=time.monotonic()
+            data=DapaoTelaMagi2Media().route(mode,track,assets,prompt,width,height,seconds,fps,
+                        advanced=adv,server=config,guide_override=guide,text_encoder=text_encoder,vae=vae,audio_decoder=audio_decoder)
+            job=data[1]["dapao_stage"]
+            sig=job["signature"]
+            record=lookup(home,sig)
+            reused=record is not None
+            if reused:
+                out=ref.output_dir()/record["filename"]
+                if not out.exists() and record['kind']=='latent':
+                    folder,info=ref.take_record(home,record["id"])
+                    out=ref._publish(folder/"base.mp4",info["preview"])
+                if not out.is_file() or record.get("sha256") and ref.file_hash(out)!=record["sha256"]:
+                    raise ValueError("原片缺失或已被替换。请恢复原片或换种子重新生成。")
+                LOG.info("[dapao-TELA] 原片可用，已跳过编码和主模型。")
+            else:
+                if job.get("reuse") or "key" not in job:
+                    raise RuntimeError("原片缓存发生变化，已停止，不会重新生成。")
+                LOG.info("[dapao-TELA] 素材和提示词准备完成 · %.2f 秒",time.monotonic()-shot_started)
+                _stage(node_id,"base",shot)
+                out,record=generate(home,job,node_id)
+                record.update(version=1,signature=sig,filename=out.name,sha256=ref.file_hash(out),
+                              models=job.get("models",{}),audio_decoder=audio_decoder)
+                path=index_path(home,sig)
+                path.parent.mkdir(parents=True,exist_ok=True)
+                mgr.write(path,record)
+            return out,record,reused,data[5]
+
+        from .media import _read_assets
+        active=_read_assets(assets)
+        if active.get("page")=="shots":
+            from . import shots
+            out,record,reused,note=shots.prepare(home,active,prompt,seconds,fps,track,one,node_id)
         else:
-            if job.get("reuse") or "key" not in job:
-                raise RuntimeError("原片缓存发生变化，已停止，不会重新生成。")
-            LOG.info("[dapao-TELA] 素材和提示词准备完成 · %.2f 秒",time.monotonic()-started)
-            _stage(node_id,"base")
-            out,record=generate(home,job,node_id)
-            record.update(version=1,signature=sig,filename=out.name,sha256=ref.file_hash(out),
-                          models=job.get("models",{}),audio_decoder=audio_decoder)
-            path=index_path(home,sig)
-            path.parent.mkdir(parents=True,exist_ok=True)
-            mgr.write(path,record)
+            # Editing a different page must never invalidate the original's cache.
+            if "cutDraft" in active:
+                del active["cutDraft"]
+                assets=json.dumps(active,ensure_ascii=False)
+            out,record,reused,note=one(mode,track,assets,prompt,seconds)
         LOG.info("[dapao-TELA] %s · %.2f 秒 · 等待后续节点保存。","已复用原片" if reused else "原片已生成",time.monotonic()-started)
-        receipt={"signature":sig,"id":record["id"],"reused":reused}
-        return {"ui":{"stage":["reuse" if reused else "base"],"seed":[seed],"filename":[out.name],"text":[data[5]]},
+        receipt={"signature":record["signature"],"id":record["id"],"reused":reused}
+        return {"ui":{"stage":["reuse" if reused else "base"],"seed":[seed],"filename":[out.name],"text":[note]},
                 "result":(InputImpl.VideoFromFile(str(out)),receipt)}
 
 
@@ -429,7 +445,11 @@ class DapaoTelaMagi2Refine:
         _stage(node_id,"refine")
         started=time.monotonic()
         LOG.info("[dapao-TELA] %s · Refiner 输出 %d×%d · 强度 %d",previous,*target,strength)
-        out,info=refine(home,record,method,strength,refiner_model,adapter)
+        if record["kind"]=="shots":
+            from . import shots
+            out,info=shots.finish(home,record,method,strength,refiner_model,adapter,node_id)
+        else:
+            out,info=refine(home,record,method,strength,refiner_model,adapter)
         if (info.get("width"),info.get("height"))!=target:
             raise RuntimeError("精修结果尺寸与所选尺寸不符。原片已保留。")
         LOG.info("[dapao-TELA] 精修完成 · %d×%d · %.2f 秒 · 等待保存。",*target,time.monotonic()-started)
