@@ -631,7 +631,8 @@ class DapaoTelaMagi2Media:
         msg='\n'.join(lines)
         for alias,label in labels.items():
             msg=msg.replace(alias,label)
-        logging.getLogger('dapao-TELA').info('[dapao-TELA] %s',msg)
+        logger=logging.getLogger('dapao-TELA')
+        (logger.debug if quick else logger.info)('[dapao-TELA] %s',msg)
         if plan:
             from .conditioning import _target_rows
             from .capacity import actual_rows

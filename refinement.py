@@ -278,7 +278,7 @@ def _publish(src,name):
     return out
 
 
-def draft(job,home):
+def draft(job,home,timing=None):
     from . import runtime_manager as mgr
     key=job["key"]
     if not re.fullmatch("[0-9a-f]{64}",key):raise ValueError("输入条件编号无效。")
@@ -314,7 +314,10 @@ def draft(job,home):
          "--size",f"{w}x{h}","--frames",str(n),"--seed",str(job["seed"]),"--prompt",prompt,"-o",str(sample)]
     LOG.info("[dapao-TELA] 底片 %s %s 帧 12.5 fps budget=%s",take,n,budget)
     started=time.monotonic()
-    command_child(cmd,home,env,folder/"sampler.log",job["steps"])
+    from contextlib import nullcontext
+    log=folder/"sampler.log"
+    with timing.watch(log,new_file=True) if timing else nullcontext():
+        command_child(cmd,home,env,log,job["steps"])
     elapsed=time.monotonic()-started
     if not sample.is_file():raise RuntimeError("引擎未保留采样数据。")
     meta=dict(version=1,id=take,seed=job["seed"],width=w,height=h,frames=n,fps=12.5,

@@ -32,11 +32,16 @@ class PanelTests(unittest.TestCase):
             self.assertEqual(options["use_lora"][1]["display_name"], "加速 LoRA")
             self.assertIn(file.name, tip)
             self.assertIn("0.65", tip)
-            self.assertIn("4–6", tip)
+            self.assertIn("建议 6 步", tip)
+            self.assertIn("4 步易重影", tip)
+            v4 = Path(tmp) / "magi2_dmd2_v4_4-6step_WIP_g0120.safetensors"
+            v4.touch()
+            cfg.write_text(json.dumps(dict(lora=str(v4))), "utf8")
+            self.assertIn("V4 为实验版", engine._acceleration_tip())
             self.assertNotIn(tmp, tip)
             cfg.write_text(json.dumps(dict(lora="custom.safetensors")), "utf8")
             (Path(tmp)/"custom.safetensors").touch()
-            self.assertNotIn("4–6", engine._acceleration_tip())
+            self.assertNotIn("建议 6 步", engine._acceleration_tip())
 
     def test_direct_ignores_legacy_segment_values(self):
         state = dict(action="mock",pid=123,url="local",abi=1,version="test")

@@ -7,6 +7,13 @@ const panels=new WeakMap();
 const field=(n,k)=>n?.widgets?.find(w=>w.name===k);
 const get=(n,k)=>field(n,k)?.value;
 const wired=(n,k)=>n.inputs?.some(x=>x.name===k&&x.link!=null);
+function loraHint(on,file,count){
+    if(!on)return "关闭加速 LoRA 可试 16 步";
+    const version=String(file).match(/dmd2_v([34])_4-6step/i)?.[1];
+    if(!version)return "按所选加速模型设置步数";
+    if(Number(count)===4)return "4 步快动作易重影，建议 6 步";
+    return version==="3"?"V3 建议 6 步，细节可试 8 步":"V4 实验版，建议 6 步";
+}
 const css=[
   ":host{display:block;font:14px/1.5 'Microsoft YaHei UI','Segoe UI',sans-serif;color:#f1f6fa;background:#14212b;height:100%;min-width:0;overflow:auto;border:1px solid #324957;border-radius:10px;box-sizing:border-box;scrollbar-width:thin}",
   "*{box-sizing:border-box}section{padding:14px;display:grid;gap:12px}label,.row{display:flex;align-items:center;gap:12px;justify-content:space-between;color:#c3d4df;min-width:0}",
@@ -73,7 +80,7 @@ function setup(n){
             steps.append(group);
         }
         steps.value=count;steps.disabled=!!wired(n,"steps");mem.value=get(n,"vram_mode");mem.disabled=!!wired(n,"vram_mode");
-        el(".speed").textContent=on?(loraTip.includes("DMD2 V3")?"DMD2 V3 建议 4–6 步。":"请按当前加速模型选择步数。"):"关闭加速后，建议先试 16 步。";
+        el(".speed").textContent=loraHint(on,loraTip,count);
         for(const b of box.querySelectorAll("button")){
             const k=b.dataset.k,isLock=k==="control_after_generate",value=isLock?lock():get(n,k);
             b.setAttribute("aria-checked",String(value));b.disabled=!!wired(n,isLock?"seed":k);
@@ -267,7 +274,12 @@ export function mountStudio(n,refreshMedia){
         for(const v of values)ui(k).add(new Option(fn(v),String(v)));
     };
     for(const k of ["vram_mode","checkpoint","text_encoder","vae","audio_decoder","turbo_vae","lora"]){
-        choices(k,field(n,k).options.values);
+        choices(k,field(n,k).options.values,v=>{
+            if(k!=="lora")return v;
+            if(/dmd2_v3_4-6step/i.test(v))return "V3 推荐 · "+v;
+            if(/dmd2_v4_4-6step/i.test(v))return "V4 实验版 · "+v;
+            return v;
+        });
     }
     choices("fps",[12.5,25],v=>v+" fps");
     choices("steps",[4,5,6,7,8,9,10,12,16,20,24,30],v=>v+" 步");
@@ -354,8 +366,10 @@ export function mountStudio(n,refreshMedia){
         ui("lora").disabled=ui("lora_strength").disabled=!val("use_lora");
         ui("spark_topk").disabled=!val("spark_enabled");
         ui("auto_release").hidden=fps===12.5;el(".auto").hidden=fps!==12.5;
-        const v=String(val("lora")).match(/dmd2_v(\d+)_4-6step/i);
-        el(".speed").textContent=!val("use_lora")?"关闭加速后可先试 16 步。":v?"DMD2 V"+v[1]+" 建议 4–6 步。":"采样步数按所选模型设置。";
+        const sparkTip="Spark 让每一步优先计算相关画面块。默认 0.25，约保留四分之一的画面块参与比较。调高会增加计算量，帧数和分辨率不变。";
+        ui("spark_enabled").title=(val("spark_enabled")?"已开启。":"已关闭，保留比例不生效。")+sparkTip;
+        ui("spark_topk").title=ui("spark_topk").parentElement.title=ui("spark_enabled").title;
+        el(".speed").textContent=loraHint(val("use_lora"),val("lora"),val("steps"));
         const current=JSON.stringify([sides(),fps,sec,val("seed"),val("steps"),val("use_lora"),val("spark_enabled"),val("prompt"),val("assets"),enabled()]);
         if(!active&&current!==status){
             status=current;
@@ -405,37 +419,75 @@ export function mountStudio(n,refreshMedia){
     function listen(type,handle){const fn=e=>handle(e.detail||{});listeners.push([type,fn]);api.addEventListener(type,fn);}
     const same=(a,b)=>a!=null&&b!=null&&String(a)===String(b);
     function ours(id){return same(id,n.id)||same(id,branch()?.id);}
-    let phase="";
+    let phase="",timing=null,stepSince=0,stageSince=0,saveSince=0;
+    const thisRun=ev=>!lastID||!ev.prompt_id||lastID===ev.prompt_id;
+    const saveNode=()=>downstream("SaveVideo",branch())||downstream("SaveVideo",n);
+    function showTiming(){
+        if(!active||!timing||phase!=="base")return;
+        const {completed:i,total:n,last,elapsed}=timing;
+        if(timing.phase!=="sample"||i===n){
+            const text=timing.phase==="audio"?"正在处理声音":"正在解码视频";
+            message(text,i===n?"已采样 "+i+"/"+n+" 步 · 最后一步 "+last.toFixed(2)+" 秒 · 采样共 "+elapsed.toFixed(1)+" 秒":"正在准备原片。");
+            return;
+        }
+        const sec=Math.floor((performance.now()-stepSince)/1000);
+        let detail="本步已用 "+sec+" 秒";
+        if(i>0){
+            const remaining=Math.round(elapsed/i*(n-i)-sec);
+            detail+=" · 上一步 "+last.toFixed(2)+" 秒";
+            if(remaining>0)detail+=" · 剩余采样约 "+remaining+" 秒";
+        }
+        message("采样第 "+(i+1)+"/"+n+" 步",detail);
+    }
     listen("dapao.tela.stage",ev=>{
         if(!ours(ev.node))return;
-        lastID=ev.prompt_id;active=true;phase=ev.stage;
-        const label={media:"正在检查素材和原片",base:"正在生成原片",refine:"正在精修原片"};
-        message(label[phase],phase==="refine"?"已跳过主模型。":"完成后自动保存。");
+        lastID=ev.prompt_id;active=true;phase=ev.stage;timing=null;saveSince=0;stageSince=performance.now();
+        const label={media:"正在检查素材和原片",base:"正在加载模型",refine:"正在精修原片"};
+        message(label[phase],phase==="refine"?"已跳过主模型。":phase==="media"?"检查缓存，按需编码素材和提示词。":"采样开始后显示每一步耗时。");
+    });
+    listen("dapao.tela.sampling",ev=>{
+        if(!active||saveSince||phase!=="base"||!same(ev.node,n.id)||!thisRun(ev))return;
+        if(!timing||timing.completed!==ev.completed)stepSince=performance.now();
+        timing=ev;showTiming();
     });
     listen("progress",ev=>{
-        if(!ours(ev.node)||!active||!ev.max||phase==="media")return;
-        el(".live small").textContent=ev.value>=ev.max?"正在解码视频和声音。":("进度 "+ev.value+" / "+ev.max);
+        if(!ours(ev.node)||!active||!thisRun(ev)||!ev.max||phase==="media"||saveSince||timing)return;
+        const done=ev.value>=ev.max;
+        const detail=phase==="refine"&&ev.max===30?"已完成 "+ev.value+"/30 层":"进度 "+Math.round(100*ev.value/ev.max)+"%";
+        message(phase==="refine"?"正在精修原片":"正在生成原片",done?"正在准备视频和声音。":detail);
+    });
+    listen("executing",id=>{
+        if(!active||!same(id?.node??id,saveNode()?.id))return;
+        saveSince=performance.now();timing=null;
+        message("正在保存视频","等待 ComfyUI 写入文件。");
     });
     listen("executed",ev=>{
         const id=ev.display_node??ev.node;
+        if(active&&!thisRun(ev))return;
         if(ours(id)){
             const k=ev.output?.stage?.[0];
             if(ev.output?.seed?.length){lastSeed=ev.output.seed[0];n.properties.dapao_last_seed=lastSeed;draw(true);}
             if(k==="refine")phase="refine";
             if(k==="reuse")phase="reuse";
-            active=true;
-            message(k==="reuse"?"已复用原片":k==="refine"?"精修完成":"原片完成","正在准备保存。");
+            active=true;timing=null;
+            const prefix=stageSince?"本阶段 "+((performance.now()-stageSince)/1000).toFixed(1)+" 秒 · ":"";
+            const refining=k==="reuse"&&enabled();
+            message(k==="reuse"?"已复用原片":k==="refine"?"精修完成":"原片完成",prefix+(refining?"准备精修。":"正在准备保存。"));
         }
-        const save=downstream("SaveVideo",branch())||downstream("SaveVideo",n);
-        if(!same(id,save?.id))return;
+        if(!same(id,saveNode()?.id))return;
         const f=ev.output?.images?.[0];if(!f)return;
-        active=false;
-        message(phase==="refine"?"精修已保存":"原片已保存","ComfyUI/output/"+[f.subfolder,f.filename].filter(Boolean).join("/").replaceAll("\\","/"));
+        active=false;timing=null;
+        const saved=saveSince?" · 保存用时 "+((performance.now()-saveSince)/1000).toFixed(1)+" 秒":"";
+        message(phase==="refine"?"精修已保存":"原片已保存","ComfyUI/output/"+[f.subfolder,f.filename].filter(Boolean).join("/").replaceAll("\\","/")+saved);
     });
     for(const type of ["execution_error","execution_interrupted"])listen(type,ev=>{
         if(active&&(!lastID||lastID===ev.prompt_id)){active=false;message(type==="execution_error"?"运行失败":"已停止","请查看 ComfyUI 任务信息。");}
     });
-    const timer=setInterval(()=>{if(host.isConnected)draw();},280);
+    const timer=setInterval(()=>{
+        if(!host.isConnected)return;
+        draw();
+        if(active&&timing&&phase==="base"&&timing.phase==="sample")showTiming();
+    },500);
     const previous=n.onRemoved;
     n.onRemoved=function(...args){
         clearInterval(timer);for(const [k,f]of listeners)api.removeEventListener(k,f);

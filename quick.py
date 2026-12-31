@@ -12,6 +12,7 @@ import time
 from . import magi2
 from . import refinement as ref
 from . import runtime_manager as mgr
+from .render_progress import Sampling, managed_log
 
 LOG = logging.getLogger("dapao-TELA")
 KEY = re.compile("[0-9a-f]{64}")
@@ -109,7 +110,7 @@ def lookup(home, signature):
         raise ValueError("原视频记录损坏。请恢复缓存或换种子重新生成。本次没有运行主模型。") from e
 
 
-def _render_video(home, job):
+def _render_video(home, job, timing):
     """The same upstream TELA renderer as the normal 25 fps graph, called only on a cache miss."""
     import nodes
     from .segments import _probe
@@ -123,9 +124,10 @@ def _render_video(home, job):
     server=dict(server_url=state["url"],model="",api_key="")
     try:
         fn=nodes.NODE_CLASS_MAPPINGS["TelaVideoRender"]()
-        output=fn.render(server_url=state["url"],server=server,prompt=job["prompt"],size=f"{job['width']}x{job['height']}",
-                         frames=job["frames"],seed=job["seed"],audio="generate",steps=job["steps"],
-                         output_path=str(path),advanced=job["advanced"])
+        with timing.watch(managed_log(home,state)):
+            output=fn.render(server_url=state["url"],server=server,prompt=job["prompt"],size=f"{job['width']}x{job['height']}",
+                             frames=job["frames"],seed=job["seed"],audio="generate",steps=job["steps"],
+                             output_path=str(path),advanced=job["advanced"])
         if Path(output[0]).resolve()!=path.resolve():
             raise RuntimeError("TELA 的实际输出与指定路径不一致。")
     finally:
@@ -137,13 +139,20 @@ def _render_video(home, job):
                      prompt_sha256=hashlib.sha256(job["prompt"].encode("utf8")).hexdigest())
 
 
-def generate(home,job):
+def generate(home,job,node_id=None):
+    timing=Sampling(job,node_id)
+    LOG.info("[dapao-TELA] 准备加载模型 · %d×%d · %g 帧/秒 · %d 步 · 种子 %d",
+             job["width"],job["height"],job["source_fps"],job["steps"],job["seed"])
     if job["source_fps"]==25:
-        return _render_video(home,job)
-    with mgr.lock(home):
-        path,meta,_=ref.draft(job,home)
-    return path,dict(id=meta["id"],kind="latent",width=meta["width"],height=meta["height"],
-                     frames=meta["frames"],fps=12.5,seed=job["seed"])
+        path,record=_render_video(home,job,timing)
+    else:
+        with mgr.lock(home):
+            path,meta,_=ref.draft(job,home,timing=timing)
+        record=dict(id=meta["id"],kind="latent",width=meta["width"],height=meta["height"],
+                    frames=meta["frames"],fps=12.5,seed=job["seed"])
+    if len(timing.seconds)==job["steps"]:
+        record["step_seconds"]=timing.seconds
+    return path,record
 
 
 def _finish_video(home,record,method,strength,model,adapter):
@@ -304,8 +313,8 @@ class DapaoTelaMagi2Studio:
         required["height"]=("INT",dict(required["height"][1],default=480))
         required["seconds"]=("FLOAT",dict(required["seconds"][1],max=30.0))
         required.update(DapaoTelaMagi2Generate.INPUT_TYPES()["required"])
-        required.update(spark_enabled=("BOOLEAN",{"default":True,"display_name":"Spark 加速"}),
-                        spark_topk=("FLOAT",{"default":0.25,"min":0.05,"max":0.95,"step":0.05,"display_name":"Spark 保留比例"}))
+        required.update(spark_enabled=("BOOLEAN",{"default":True,"display_name":"Spark 加速","tooltip":"优先计算相关画面块，减少每步计算量。关闭时保留比例不生效。"}),
+                        spark_topk=("FLOAT",{"default":0.25,"min":0.05,"max":0.95,"step":0.05,"display_name":"Spark 保留比例","tooltip":"建议从 0.25 开始。数值越大，参与比较的画面块越多，帧数和分辨率不变。"}))
         required.update(menus())
         required["lora_strength"]=("FLOAT",{"default":1.0,"min":0.0,"max":2.0,"step":0.05,"display_name":"加速 LoRA 强度"})
         optional={}
@@ -337,6 +346,7 @@ class DapaoTelaMagi2Studio:
         config["dapao_stage"]["models"]=resolve(selections,use_lora,lora_strength)
         adv=self._options()().build(spark="on" if spark_enabled else "off",
                                     spark_topk=spark_topk if spark_enabled else 0.0,**options)[0]
+        started=time.monotonic()
         _stage(node_id,"media")
         data=DapaoTelaMagi2Media().route(mode,track,assets,prompt,width,height,seconds,fps,
                     advanced=adv,server=config,text_encoder=text_encoder,vae=vae,audio_decoder=audio_decoder)
@@ -351,17 +361,19 @@ class DapaoTelaMagi2Studio:
                 out=ref._publish(folder/"base.mp4",info["preview"])
             if not out.is_file() or record.get("sha256") and ref.file_hash(out)!=record["sha256"]:
                 raise ValueError("原片缺失或已被替换。请恢复原片或换种子重新生成。")
-            LOG.info("[dapao-TELA] 复用原片 %s，跳过编码和主模型",record["id"])
+            LOG.info("[dapao-TELA] 原片可用，已跳过编码和主模型。")
         else:
             if job.get("reuse") or "key" not in job:
                 raise RuntimeError("原片缓存发生变化，已停止，不会重新生成。")
+            LOG.info("[dapao-TELA] 素材和提示词准备完成 · %.2f 秒",time.monotonic()-started)
             _stage(node_id,"base")
-            out,record=generate(home,job)
+            out,record=generate(home,job,node_id)
             record.update(version=1,signature=sig,filename=out.name,sha256=ref.file_hash(out),
                           models=job.get("models",{}),audio_decoder=audio_decoder)
             path=index_path(home,sig)
             path.parent.mkdir(parents=True,exist_ok=True)
             mgr.write(path,record)
+        LOG.info("[dapao-TELA] %s · %.2f 秒 · 等待后续节点保存。","已复用原片" if reused else "原片已生成",time.monotonic()-started)
         receipt={"signature":sig,"id":record["id"],"reused":reused}
         return {"ui":{"stage":["reuse" if reused else "base"],"seed":[seed],"filename":[out.name],"text":[data[5]]},
                 "result":(InputImpl.VideoFromFile(str(out)),receipt)}
@@ -399,6 +411,9 @@ class DapaoTelaMagi2Refine:
             raise ValueError("原片记录发生变化。请重新确认种子与素材。")
         method={"自动":ref.AUTO,"保留画面边缘":ref.TRAINED,"宽高各 2 倍":ref.DOUBLE}[output_size]
         _stage(node_id,"refine")
+        started=time.monotonic()
+        LOG.info("[dapao-TELA] 已复用原片，开始 Refiner 精修，跳过主模型。")
         out,info=refine(home,record,method,strength,refiner_model,adapter)
+        LOG.info("[dapao-TELA] 精修完成 · %.2f 秒 · 等待保存。",time.monotonic()-started)
         return {"ui":{"stage":["refine"],"filename":[out.name],"seed":[record["seed"]]},
                 "result":(InputImpl.VideoFromFile(str(out)),)}

@@ -106,7 +106,13 @@ def preprocess(spec,folder,home,prompt,width,height,seconds,fps,plan,policy):
     message=f"容量估算 · {NAMES[policy]} · 目标 {peak} 行，图片约 {info['stills']}，声音约 {info['audio']}，视频约 {info['before']} → {info['after']}，文字等预留 {info['reserve']}。实际以编码为准。"
     if info["remaining"]<0:message+=" 可能超限，请缩短视频选段、减少图片或缩短每段。"
     text="\n".join([message,*details])
-    logging.getLogger('dapao-TELA').info('[dapao-TELA] %s',text)
+    logger=logging.getLogger('dapao-TELA')
+    if info["remaining"]<0:
+        logger.warning('[dapao-TELA] %s',text)
+    elif details:
+        logger.info('[dapao-TELA] %s',"\n".join(details))
+    else:
+        logger.debug('[dapao-TELA] %s',text)
     return {'groups':groups},text
 
 def actual_rows(path,width,height,seconds,fps):

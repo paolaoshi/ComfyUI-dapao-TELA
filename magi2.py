@@ -33,7 +33,9 @@ def _acceleration_tip():
         return "未读取到加速模型配置。请先检查 TELA 运行环境。"
     tip = f"{path.name} · 强度 {strength}。"
     if "dmd2_v3_4-6step" in path.name.lower():
-        tip += "DMD2 V3 建议 4–6 步。"
+        tip += "DMD2 V3 建议 6 步，细节可试 8 步。快速动作使用 4 步易重影。"
+    elif "dmd2_v4_4-6step" in path.name.lower():
+        tip += "DMD2 V4 为实验版，建议 6 步。画面偏暗可换 V3。"
     return tip + "只影响主模型生成。切换时会在空闲后重新加载服务。"
 
 

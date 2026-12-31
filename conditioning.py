@@ -250,7 +250,7 @@ def prepare_condition(lab_dir, prompt, references=None, *, first_frame=None, gui
     header = struct.pack("<12I", _MAGIC, len(raw), len(text), len(audios), len(images), len(videos),
                          h0, w0, g, samples, 0, 0)
     key = _save(Path(lab_dir) / "conditions", header + meta + raw, payload)
-    _LOG.info("[dapao-TELA] MAGI-2 V2 %s images=%d videos=%d audio_parents=%s first=%s "
+    _LOG.debug("[dapao-TELA] MAGI-2 V2 %s images=%d videos=%d audio_parents=%s first=%s "
               "guide_rows=%d text_rows=%d total_rows=%d elapsed=%.2fs", key[:12], len(images),
               len(videos), list(parents), bool(h0), g, len(text), rows + len(text), time.monotonic() - started)
     return key
