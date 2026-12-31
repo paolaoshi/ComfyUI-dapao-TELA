@@ -22,6 +22,11 @@ function dims(w,h,kind){
     const nearest=x=>x%1===0.5?2*Math.round((x-.5)/2):Math.round(x);
     const side=(n,long)=>n%(long?112:128)===0 ? n*(long?15/7:17/8) :
         n%(long?128:112)===0 ? n*(long?17/8:15/7) : nearest(n*17/128)*16;
+    if(kind===3||(kind===0&&Math.max(w,h)===592&&Math.min(w,h)===336)){
+        if(!Math.min(w,h)||Math.abs(Math.max(w,h)/Math.min(w,h)/(16/9)-1)>.04||
+           Math.max(w,h)>=1280||Math.min(w,h)>=720)return null;
+        return w>h?[1280,720]:[720,1280];
+    }
     if(kind===2)return [w*2,h*2];
     const pair=[side(w,w>h),side(h,h>w)].map(Math.round);
     if(!kind&&pair.includes(1920)&&pair.includes(1088))return pair.map(v=>v===1088?1080:v);
@@ -77,14 +82,19 @@ function mount(node){
         el("b").textContent=phase?.value||"请连接自动启动与智能素材节点";
         let wh=[Number(get(media,"width")),Number(get(media,"height"))];
         const preset=get(start,"draft_preset")||"";
-        if(preset.startsWith("横版"))wh=[896,512];
-        if(preset.startsWith("竖版"))wh=[512,896];
+        if(preset.startsWith("横版"))wh=preset.includes("720P")?[592,336]:[896,512];
+        if(preset.startsWith("竖版"))wh=preset.includes("720P")?[336,592]:[512,896];
         if(mode===2&&valid)wh=selected.split("_")[2].split("x").map(Number);
         const size=field(node,"output_size");
         const pair=dims(...wh,size.options.values.indexOf(size.value));
-        const target=wh.join("×")+"  ·  12.5 fps   →   "+pair.join("×")+"  ·  25 fps";
+        const target=!pair?"720P 需要小于 720P 的宽屏底片，建议 592×336 或 336×592。":wh.join("×")+"  ·  12.5 fps   →   "+pair.join("×")+"  ·  25 fps";
+        if(mode===2&&valid&&!pair)btnFinish.disabled=true;
         el(".cap").textContent=mode===0?"沿用作者的生成节点。直接出片不写入精修缓存。":mode===2&&!valid?"没有选中缓存。先出底片，或在上方选择已有记录。":target+"\n"+(mode===2?"只读已选底片，忽略当前素材和种子。":"生成后自动选中这条底片，再点下方「切到只精修」。");
-        note.textContent=mode===2?"调整强度后点 Run，可反复精修原底片。":mode===1?"点击 Run 生成新底片。":"";
+        note.textContent=mode===2?(!pair?"请选择匹配的尺寸再运行。":"调整强度后点 Run，可反复精修原底片。"):mode===1?"点击 Run 生成新底片。":"";
+        if(mode!==0&&pair&&(mode===1||valid)&&size?.options?.values?.indexOf(size.value)===3){
+            const factor=Math.max(...pair)/Math.max(...wh);
+            if(factor<1.90||factor>2.35)note.textContent="当前倍率 "+factor.toFixed(2)+" 倍，高速动作可能出现拖影。建议在 #18 选 720P 预设重新出底片。";
+        }
     }
     function switchTo(i){
         const parent=source(node),w=field(parent,"phase");

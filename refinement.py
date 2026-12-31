@@ -11,11 +11,14 @@ STAGES = [DIRECT,DRAFT,REFINE]
 FOLLOW = "跟随素材节点尺寸"
 LAND = "横版 1080P · 16:9"
 PORTRAIT = "竖版 1080P · 9:16"
-PRESETS = [FOLLOW,LAND,PORTRAIT]
+LAND720 = "横版 720P · 16:9"
+PORTRAIT720 = "竖版 720P · 9:16"
+PRESETS = [FOLLOW,LAND,PORTRAIT,LAND720,PORTRAIT720]
 AUTO = "自动 · 1080P 预设裁边"
 TRAINED = "模型原生 · 保留边缘"
 DOUBLE = "精确 2 倍"
-SIZES = [AUTO,TRAINED,DOUBLE]
+HD = "标准 720P · 横竖自动"
+SIZES = [AUTO,TRAINED,DOUBLE,HD]
 CHOOSE = "先生成底片或选择历史记录"
 DEFAULT_MODEL = "magi2_refiner_int8_convrot.safetensors"
 DEFAULT_ADAPTER = "magi2_refiner_distill_1step_lora.safetensors"
@@ -39,7 +42,7 @@ def _home():
 def draft_spec(preset,w,h,seconds):
     if preset not in PRESETS or type(seconds) not in (int,float) or not 1<=seconds<=30:
         raise ValueError("请检查底片尺寸和时长。")
-    w,h={LAND:(896,512),PORTRAIT:(512,896)}.get(preset,(w,h))
+    w,h={LAND:(896,512),PORTRAIT:(512,896),LAND720:(592,336),PORTRAIT720:(336,592)}.get(preset,(w,h))
     if any(type(n) is not int or n%16 or not 128<=n<=2048 for n in [w,h]):
         raise ValueError("底片宽高需为 128 至 2048 范围内的 16 倍数。")
     frames=min(373,1+4*math.floor((seconds*12.5-1)/4+0.5))  # 377 frames exceed the 30 s limit
@@ -50,6 +53,14 @@ def draft_spec(preset,w,h,seconds):
 
 def dimensions(w,h,method):
     if method not in SIZES:raise ValueError("请选择有效的精修尺寸。")
+    if method==HD or (method==AUTO and (w,h) in ((592,336),(336,592))):
+        # Select the Refiner output grid directly, without an intermediate 1080p decode.
+        if min(w,h)<=0 or abs(max(w,h)/min(w,h)/(16/9)-1)>.04:
+            raise ValueError("标准 720P 适合横版 16:9 或竖版 9:16。请选择宽屏底片，或改用模型原生。")
+        target=(1280,720) if w>h else (720,1280)
+        if w>=target[0] or h>=target[1]:
+            raise ValueError("精修底片须小于 720P。建议用 592×336 或 336×592，也可选择模型原生。")
+        return target,target
     def side(n,long):
         for a,b,m in (((15,7,112),(17,8,128)) if long else ((17,8,128),(15,7,112))):
             if n%m==0:return n*a//b
@@ -158,7 +169,7 @@ def options(cls):
         "strength":("INT",{"default":220,"min":1,"max":600,"step":1,"display_name":"重绘强度",
                        "tooltip":"220 为训练值，120 更接近原片。复用同一底片可多次调整。"}),
         "output_size":(SIZES,{"default":AUTO,"display_name":"精修尺寸",
-                         "tooltip":"自动仅对 1920×1088 或 1088×1920 对称裁去 8 像素。其他比例保持模型训练尺寸。"}),
+                         "tooltip":"自动仅对 1920×1088 或 1088×1920 对称裁去 8 像素。其他比例保持模型训练尺寸。720P 预设用 592×336 或 336×592 底片，自动输出 1280×720 或 720×1280。其他宽屏底片强制 720P 可能出现拖影。"}),
         "refiner_model":(choices(False),{"display_name":"Refiner 模型"}),
         "adapter":(choices(True),{"display_name":"一步精修 LoRA"})}}
 

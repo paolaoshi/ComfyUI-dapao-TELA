@@ -109,7 +109,8 @@ function mount(node){
   const title=elem('b','',code+' · '+p.mode);
   title.title=p.auto?'跟随首帧和启用的参考自动切换':'手动指定，可在设置中恢复智能识别';
   const start=stageValues(),draft=start[0]?.startsWith("①"),refine=start[0]?.startsWith("②");
-  const wh=draft&&start[1]?.startsWith("横版")?"896×512":draft&&start[1]?.startsWith("竖版")?"512×896":val("width")+"×"+val("height");
+  const hd=start[1]?.includes("720P");
+  const wh=draft&&start[1]?.startsWith("横版")?(hd?"592×336":"896×512"):draft&&start[1]?.startsWith("竖版")?(hd?"336×592":"512×896"):val("width")+"×"+val("height");
   const f=draft?12.5:Number(val('fps')),requested=Math.ceil(f*Number(val('seconds'))-1e-6),baseLen=1+Number(f===25);
   const frames=draft?Math.min(373,1+4*Math.round((Number(val("seconds"))*12.5-1)/4)):baseLen+4*Math.ceil((requested-baseLen)/4);
   const meta=elem('span','',refine?'只精修 · 不读新素材':wh+' · '+f+' fps · '+seconds(frames/f)+'s');
