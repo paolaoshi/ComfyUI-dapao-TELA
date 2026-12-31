@@ -101,6 +101,65 @@ function mount(node){
   return {first,refs,auto,mode:MODE[Number(first)+2*Number(refs)],items:refs?active(a):[]};
  }
  function signal(text,err=false){notice=text;bad=err;status.textContent=text;status.title=text;status.className=err?'warn':'';}
+ const durationMap=new Map();
+ const policies=[["keep","保留原参考 · 只预检"],["auto","接近上限时自动缩小参考视频"],["half","参考视频 · 编码面积上限减半"],["quarter","参考视频 · 编码面积上限降到 ¼"]];
+ const meter=button("容量预检",capacityDialog,"link","估算当前任务与参考素材，设置视频预处理");
+ meter.style.flexShrink="0";meter.dataset.action="capacity";
+ function estimate(policy){
+   const a=get(),p=plan(a),s=stageValues(),seq=s[0]?.startsWith("分段续拍"),draft=s[0]?.startsWith("①");
+   const replay=/^(②|只修接缝|成片二阶)/.test(s[0]||"");
+   const f=draft?12.5:Number(val("fps")),ext=linked('extra_refs')&&p.refs;
+   const target=Number(val('seconds')),span=Math.min(target,+s[2]||5);
+   const pad=seq&&target>span?Number(s[3]||0):0;
+   const t=seq?span:target,tail=Number(f===25);
+   const n=draft?Math.min(373,1+4*Math.round((t*12.5-1)/4)):Math.ceil(t*f-1e-6)+(target>span&&seq?2*pad+1:0);
+   const depth=Math.max(2,1+Math.ceil((n-1-tail)/4));
+   const grid=draft&&/^(横版|竖版)/.test(s[1])?1792:val("width")*val("height")/256;
+   const goal=depth*grid+Math.ceil((4*(depth-1)+1+tail)*44100/(f*1024));
+   let images=0,audio=0,missing=false,vs=[];
+   for(const r of p.items){
+    if(r.kind==="image"){images++;continue;}
+    const m=durationMap.get(r.file),secs=r.clip?r.clip[1]-r.clip[0]:m?.d;
+    if(!secs)missing=true;
+    const len=Math.min(secs||30,30);
+    if(r.kind==="audio"||r.kind==="video"&&r.sound==="original")audio+=Math.ceil(len*44100/1024)+2;
+    if(r.kind==="video"){
+     if(r.sound==="replace")audio+=1294;
+     vs.push({area:m?.pixels?Math.floor(m.pixels/256):1792,deep:1+Math.ceil((Math.round(len*12.5)-1)/4)});
+    }
+   }
+   const text=1024+new TextEncoder().encode(val('prompt')||'').length+256*images+512*vs.length;
+   const fixed=goal+images*4200+audio+text,max=262143;
+   const cost=g=>vs.reduce((total,x)=>total+x.deep*Math.min(x.area,g),0);
+   let cap=({half:896,quarter:448})[policy]||1792;
+   if(policy==='auto'&&cost(cap)+fixed>max&&vs.length){
+    let lo=256,hi=1792;
+    while(lo<hi){const m=Math.ceil((lo+hi)/2);if(cost(m)+fixed<=max)lo=m;else hi=m-1;}
+    cap=lo;
+   }
+   const total=fixed+cost(cap),left=max-total;
+   const note=replay?"只读取历史任务，不读取当前素材。":
+    (seq?"按每段目标时长和余帧估算，实际分镜长度和文字会变。":"")+
+    (ext?"外接参考未计入。":"")+(missing?"时长未读到的素材暂按 30 秒估算。":"")+
+    (goal>=max?"仅目标已超限，请缩短每段或降低输出尺寸。":left<0?"有超限风险。可缩短参考选段、减少图片，或改为分段续拍。":"文字与媒体按保守值预留，以实际编码为准。");
+   return {label:replay?"复用历史":(seq?"单段约 ":"预计 ")+Math.ceil(total*100/max)+"%",warn:!replay&&left<0,
+     details:replay?[]:[["单次上限",max],["目标画面和声音",goal],["参考图片估算",images*4200],["参考视频估算",cost(1792)+" → "+cost(cap)],["参考音频估算",audio],["图文编码预留",text],[left<0?"预计超出":"预计剩余",Math.abs(left)]],note,replay};
+ }
+ function capacityDialog(){
+   const a=get(),w=modal("容量预检与素材预处理"),body=elem("div","choice"),desc=elem("small"),ops=elem("div","row buttons");
+   const choice=selectList(policies,a.budget||"keep",redraw,"参考视频预处理");
+   function redraw(){
+    const data=estimate(choice.value);
+    body.replaceChildren();
+    for(const [k,v]of data.details)body.append(elem("span","",k),elem("b","",v+" 行"));
+    desc.textContent=data.note;desc.className=data.warn?'warn':'';
+   }
+   choice.style.width="100%";
+   ops.append(button("取消",()=>w.close()),button("应用预处理设置",()=>{w.close();modify(a=>{a.budget=choice.value;},"已保存参考视频设置",false);},"primary"));
+   w.append(choice,body,desc,elem("p","","缩小仅作用于临时参考视频，会损失空间细节。保留原件、选段时长、音轨和输出尺寸。图像按作者固定档位编码，音频按时长计，压缩文件大小不会省行。可点素材设置选段。"),ops);
+   redraw();
+ }
+
  function check(){
   const a=get(),p=plan(a),text=val('prompt')||'';
   count.textContent=Array.from(text).length+' 字';
@@ -108,12 +167,12 @@ function mount(node){
   const guide=val('track')!==TRACK[0],n=p.items.length;
   const title=elem('b','',code+' · '+p.mode);
   title.title=p.auto?'跟随首帧和启用的参考自动切换':'手动指定，可在设置中恢复智能识别';
-  const start=stageValues(),draft=start[0]?.startsWith("①"),refine=start[0]?.startsWith("②");
-  const hd=start[1]?.includes("720P");
-  const wh=draft&&start[1]?.startsWith("横版")?(hd?"592×336":"896×512"):draft&&start[1]?.startsWith("竖版")?(hd?"336×592":"512×896"):val("width")+"×"+val("height");
+  const start=stageValues(),draft=start[0]?.startsWith("①"),refine=start[0]?.startsWith("②"),rejoin=start[0]?.startsWith("只修接缝"),movie=start[0]?.startsWith("成片二阶");
+  const wh=draft&&start[1]?.startsWith("横版")?"896×512":draft&&start[1]?.startsWith("竖版")?"512×896":val("width")+"×"+val("height");
   const f=draft?12.5:Number(val('fps')),requested=Math.ceil(f*Number(val('seconds'))-1e-6),baseLen=1+Number(f===25);
   const frames=draft?Math.min(373,1+4*Math.round((Number(val("seconds"))*12.5-1)/4)):baseLen+4*Math.ceil((requested-baseLen)/4);
-  const meta=elem('span','',refine?'只精修 · 不读新素材':wh+' · '+f+' fps · '+seconds(frames/f)+'s');
+  const seq=start[0]?.startsWith("分段续拍");
+  const meta=elem('span','',movie?"1080P 二阶 · 复用 720P 分段":rejoin?"只修接缝 · 不读当前素材":seq?wh+" · "+f+" fps · "+Math.ceil(Number(val("seconds"))/Number(start[2]||5))+"段 / "+val("seconds")+"秒":refine?'只精修 · 不读新素材':wh+' · '+f+' fps · '+seconds(frames/f)+'s');
   meta.title='预计原生输出 '+frames+' 帧';
   top.replaceChildren(title,meta);
   let info=guide?val('track'):p.items.some(m=>m.kind==='audio'||m.kind==='video'&&m.sound&&m.sound!=='mute')?'参考声音':'生成声音';
@@ -126,13 +185,16 @@ function mount(node){
   if(guide&&!a.guide&&!linked('guide_override'))warning='请添加引导音轨';
   if(!linked('extra_refs'))for(const m of text.matchAll(tagRE))if(+m[1]>n||+m[1]===0)warning=m[0]+' 没有对应的素材';
   for(const type of TYPES)if(p.items.filter(x=>x.kind===type).length>LIMIT[type])warning=NAME[type]+'超过上限 '+LIMIT[type];
+  const c=estimate(a.budget||"keep");
+  meter.hidden=c.replay;meter.textContent="容量 "+c.label;meter.title=c.note+" 点击设置参考视频预处理。";
+  meter.style.color=c.warn?"#ffb16b":"#78d5e4";
   const msg=warning||notice||info;
   status.textContent=msg;status.title=msg;status.className=warning||bad?'warn':'';
  }
  function stageValues(){
   const i=node.inputs?.findIndex(p=>p.name==="server")??-1;
   let n=null;try{if(i>=0&&node.graph)n=node.getInputNode?.(i);}catch{return [];}
-  return [widgets(n,"phase")?.value,widgets(n,"draft_preset")?.value];
+  return [widgets(n,"phase")?.value,widgets(n,"draft_preset")?.value,widgets(n,"segment_seconds")?.value,widgets(n,"seam_frames")?.value,widgets(n,"prefer_shots")?.value];
  }
  function signature(){return JSON.stringify(stageValues())+JSON.stringify(['mode','track','assets','width','height','seconds','fps','text_encoder','vae','audio_decoder'].map(val).concat(node.inputs?.map(i=>i.link)));}
  function mutate(fn,msg=''){
@@ -380,6 +442,10 @@ function mount(node){
    if(visual||audio){
     thumb.preload='metadata';thumb.muted=true;
     thumb.onloadedmetadata=()=>{
+     if(Number.isFinite(thumb.duration)&&thumb.isConnected){
+       durationMap.set(rec.file,{d:thumb.duration,pixels:thumb.videoWidth*thumb.videoHeight});
+       if(!disposed)check();
+     }
      if(Number.isFinite(thumb.duration)&&!rec.clip){len.textContent=seconds(thumb.duration)+'s';len.hidden=false;}
      if(visual&&rec.clip)thumb.currentTime=rec.clip[0];
     };
@@ -629,7 +695,7 @@ function mount(node){
   }
   depot.replaceChildren(...children);
   const shelf=depot.querySelector('.shelf');if(shelf)shelf.scrollTop=was;
-  footer.replaceChildren(status,button('高级设置',settings,'link'));
+  footer.replaceChildren(status,meter,button('高级设置',settings,'link'));
   paintPrompt(a);check();
  }
  function refresh(){

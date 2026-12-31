@@ -223,7 +223,7 @@ def _first_frame(path):
         raise ValueError(f"首帧「{path.name}」无法加载，请检查格式。") from exc
 
 
-def _guide_wave(path, override):
+def _guide_wave(path, override, limit=31):
     """Decode only the first soundtrack. Match video timestamps and avoid a torchaudio dependency."""
     import numpy as np
     import torch
@@ -248,11 +248,11 @@ def _guide_wave(path, override):
             wave = wave[0]
         if wave.ndim != 2 or wave.shape[0] < 1 or rate <= 0:
             raise ValueError("外接音频需要有效的声道和采样率。")
-        wave = wave[:2, :31 * rate].detach().float().cpu()
+        wave = wave[:2, :limit * rate].detach().float().cpu()
         channels = wave.shape[0]
         cmd.extend(["-f", "f32le", "-ar", str(rate), "-ac", str(channels), "-i", "pipe:0"])
         stdin = wave.t().contiguous().numpy().tobytes()
-    cmd.extend(["-t", "31", "-map", "0:a:0", "-vn", "-ac", "1" if channels == 1 else "2",
+    cmd.extend(["-t", str(limit), "-map", "0:a:0", "-vn", "-ac", "1" if channels == 1 else "2",
                 "-ar", "44100", "-f", "f32le", "pipe:1"])
     try:
         raw = subprocess.run(cmd, input=stdin, check=True, capture_output=True, timeout=90,
@@ -476,7 +476,7 @@ class DapaoTelaMagi2Media:
             "prompt": ("STRING", {"default": "", "multiline": True, "dynamicPrompts":False, "display_name":"提示词"}),
             "width": ("INT", {"default": 768, "min": 128, "max": 2048, "step": 16, "display_name": "宽度"}),
             "height": ("INT", {"default": 432, "min": 128, "max": 2048, "step": 16, "display_name":"高度"}),
-            "seconds": ("FLOAT", {"default": 10.0, "min": 1.0, "max":30.0, "step":0.5, "display_name":"秒数"}),
+            "seconds": ("FLOAT", {"default": 10.0, "min": 1.0, "max":60.0, "step":0.5, "display_name":"总秒数","tooltip":"单次最长 30 秒。分段续拍最长 60 秒，各段仍受引擎和显存限制。"}),
             "fps": ([25.0, 12.5], {"default":25.0, "display_name":"帧率"}),
         }, "optional":{
             "advanced": ("TELA_OPTS",),
@@ -490,7 +490,7 @@ class DapaoTelaMagi2Media:
         }}
 
     def check_lazy_status(self, mode, track, **kwargs):
-        if (kwargs.get("server") or {}).get("dapao_stage",{}).get("phase")=="finish":
+        if (kwargs.get("server") or {}).get("dapao_stage",{}).get("phase") in ("finish","rejoin","movie"):
             return []
         need={"first_override":mode == AUTO or mode in USE_FIRST,"guide_override":track!=TRACKS[0],"extra_refs":mode == AUTO or mode in USE_REFS}
         return [k for k,v in need.items() if v and k in kwargs and kwargs[k] is None]
@@ -505,22 +505,32 @@ class DapaoTelaMagi2Media:
         import logging
         import time
         plan=(server or {}).get("dapao_stage")
+        sequence=bool(plan and plan["phase"]=="segments")
         if plan:
             from .refinement import FINISH,block_render,draft_spec,base_options
+            if plan["phase"]=="movie":
+                return block_render(plan,"成片二阶 · 仅复用选择的续拍成片、分段文字编码与音轨，不运行主模型。")
+            if plan["phase"]=="rejoin":
+                return block_render(plan,"只修接缝 · 仅读历史分段，不启动主模型，不重新生成。")
             if plan["phase"]==FINISH:
                 return block_render(plan,"只做精修 · 复用所选底片的原声与图文条件，不读当前素材，不启动主模型。")
-            width,height,native=draft_spec(plan["preset"],width,height,seconds)
-            seconds,fps=native/12.5,12.5
+            if sequence:
+                from .segments import frame_plan,scripts
+                parts=frame_plan(seconds,fps,plan['segment_seconds'],plan.get('seam_frames',0))
+                scripts(prompt,parts,fps)
+            else:
+                width,height,native=draft_spec(plan["preset"],width,height,seconds)
+                seconds,fps=native/12.5,12.5
             base_options(advanced or {})
         if not prompt.strip():
             raise ValueError("请填写提示词。")
-        if width%16 or height%16 or not (1<=seconds<=30 and fps in (12.5,25.0)):
-            raise ValueError("宽高应为 16 的整倍数，时长 1 至 30 秒，帧率 12.5 或 25。")
+        if width%16 or height%16 or not (1<=seconds<=(60 if sequence else 30) and fps in (12.5,25.0)):
+            raise ValueError("宽高应为 16 的整倍数，时长 1 至 30 秒（分段总长可至 60 秒），帧率 12.5 或 25。")
         frames=math.ceil(seconds*fps-1e-6)
-        seconds=frames/fps
+        if not sequence:seconds=frames/fps
         total=(width//16)*(height//16)*(1+math.ceil((frames-1-int(fps==25))/4))
-        if total>262143:
-            raise ValueError(f"仅目标画面就需要 {total} 行，已超过本机 TELA 的 262143 行上限。请缩短时长或降低分辨率、帧率。")
+        if not sequence and total>262143:
+            raise ValueError(f"仅目标画面就需要 {total} 行，已超过本机 TELA 的 262143 行上限。请在 #18 选分段续拍，或缩短时长、降低分辨率或帧率。")
         opts=dict(advanced or {})
         extras=list(opts.get("extra_options",[]))
         for arg in extras:
@@ -535,6 +545,12 @@ class DapaoTelaMagi2Media:
         with tempfile.TemporaryDirectory(prefix="dapao-magi2-clips-") as temp:
             groups,guide,labels=_segments(mode,track,assets,groups,guide,Path(temp))
             spec,refs=_references(groups)
+            budget_note=""
+            if spec:
+                from .capacity import preprocess
+                spec,budget_note=preprocess(spec,Path(temp),_service_dir(),prompt,width,height,seconds,fps,plan,
+                                             _read_assets(assets).get("budget","keep") if mode in USE_REFS else "keep")
+                refs.append(budget_note)
             image=sound=None
             init = 1 + int(fps == 25)
             native = init + 4 * math.ceil((frames - init) / 4)
@@ -545,7 +561,11 @@ class DapaoTelaMagi2Media:
                     raise ValueError("首帧没有可用的图片。")
                 lines.append("首帧  "+(first.name if first else "外接图片"))
             if track!=TRACKS[0]:
-                sound,note=_guide(guide,guide_override,track,seconds,fps)
+                if sequence:
+                    sound={"waveform":_guide_wave(guide,guide_override,61).unsqueeze(0),"sample_rate":44100}
+                    note="各段按时间轴读取引导声音"
+                else:
+                    sound,note=_guide(guide,guide_override,track,seconds,fps)
                 lines.append(note)
             lines+=refs
             if auto:
@@ -553,6 +573,11 @@ class DapaoTelaMagi2Media:
                     if not 1<=int(n)<=len(groups):
                         raise ValueError(f"提示词里的 ref_{n} 找不到对应素材，请点击素材重新插入编号。")
             has_condition=bool(spec) or sound is not None or image is not None
+            if sequence:
+                from .segments import generate
+                job=generate(_service_dir(),plan,prompt,spec,image,sound,track,width,height,seconds,fps,
+                             text_encoder,vae,audio_decoder,opts)
+                return block_render(job,job["msg"]+"\n"+"\n".join(refs))
             if spec or sound is not None or plan:
                 home=_service_dir()
                 if not server or server.get("server_url")!="http://127.0.0.1:8912":
@@ -575,6 +600,11 @@ class DapaoTelaMagi2Media:
                     raise ValueError("参考编码标识无效。")
                 image=None
                 extras.append('reference-id='+key)
+                from .capacity import actual_rows
+                path=home/"conditions"/(key+".bin")
+                if path.is_file():
+                    cost=actual_rows(path,width,height,seconds,fps)
+                    lines.append(f"实际使用 {cost} / 262143 行，剩余 {262143-cost} 行。")
                 lines.append(f"条件 {key[:12]} · 编码及准备 {time.monotonic()-start:.2f} 秒")
             opts['extra_options']=extras
         if auto:
@@ -587,14 +617,8 @@ class DapaoTelaMagi2Media:
         logging.getLogger('dapao-TELA').info('[dapao-TELA] %s',msg)
         if plan:
             from .conditioning import _target_rows
-            # Read only the condition header to compute the actual number of reference rows.
-            import struct
-            with (home/"conditions"/(key+".bin")).open("rb") as stream:
-                _,_,nt,na,ni,nv,*_=struct.unpack("<12I",stream.read(48))
-                rows=_target_rows(width,height,seconds,fps)+nt
-                for _ in range(na):rows+=struct.unpack("<Ii",stream.read(8))[0]
-                for _ in range(ni):rows+=math.prod(struct.unpack("<II",stream.read(8)))
-                for _ in range(nv):rows+=math.prod(struct.unpack("<III",stream.read(12)))
+            from .capacity import actual_rows
+            rows=actual_rows(home/"conditions"/(key+".bin"),width,height,seconds,fps)
             job=dict(plan,**base_options(opts),width=width,height=height,frames=frames,key=key,
                      has_condition=has_condition,rows=min(rows,262143),prompt=prompt)
             return block_render(job,"底片 · "+msg+"\n采样后自动释放。底片与精修工作台显示保存路径。")

@@ -111,9 +111,16 @@ class DapaoTelaMagi2AutoStart:
                 "tooltip": "开启时使用本机已配置的 LoRA。关闭只对本次任务生效，不改文件。DMD2 V3 通常用 4–6 步；关闭后建议在生成节点手动选 16 步。切换时会在空闲后重启本节点管理的 TELA 服务。",
             }),
             "phase": (STAGES, {"default":STAGES[0],"display_name":"运行方式",
-                "tooltip":"先生成底片预览。满意后切换到只做精修，改强度可重复运行。直接出片保留原服务链路。"}),
+                "tooltip":"原流程是单段生成。分段续拍按 #21 组成原生视频，接前一段末帧，每段运行后释放。不经过 Refiner。"}),
             "draft_preset": (PRESETS, {"default":PRESETS[0],"display_name":"底片尺寸预设",
-                "tooltip":"只在生成底片时生效。横版用 896×512，竖版用 512×896。两阶段以 12.5 fps 采样、25 fps 精修，进程用后释放。"}),
+                "tooltip":"只在生成底片时生效。横版用 896×512，竖版用 512×896。两阶段以 12.5 fps 采样、25 fps 精修，进程用后释放。720P 精修易拖影，已停用。"}),
+            "segment_seconds": ("INT",{"display_name":"每段秒数 · 仅续拍","default":5,"min":2,"max":10,"step":1,
+                "tooltip":"#21 设总秒数和实际尺寸。每段目标 5 秒时，15 秒自动分成三段。分镜优先会微调边界。失败后保持参数与固定种子重试。"}),
+            "seam_frames": ("INT",{"display_name":"接缝两侧帧数 · 0 关","default":4,"min":0,"max":12,"step":1,
+                "tooltip":"每处提前保留前后余帧，按画面变化选择切点。0 只去重。只修接缝时只能用已保留的帧。"}),
+            "prefer_shots": ("BOOLEAN",{"display_name":"续拍分段","default":True,
+                "label_on":"分镜优先","label_off":"固定时长",
+                "tooltip":"有参考图和连续编号分镜时，尽量在分镜之间切段。新镜头从参考图独立生成，避免用上一镜的近脸反复编码。一镜到底、无图或无分镜时保持首帧续拍。"}),
         }}
 
     @classmethod
@@ -122,11 +129,17 @@ class DapaoTelaMagi2AutoStart:
         return float("nan")
 
     def start(self, vram_mode="自动", auto_release=True, graph_prompt=None, node_id=None, use_lora=True,
-              phase="直接出片 · 原流程",draft_preset="跟随素材节点尺寸"):
+              phase="直接出片 · 原流程",draft_preset="跟随素材节点尺寸",segment_seconds=5,seam_frames=4,prefer_shots=True):
         if phase!="直接出片 · 原流程":
             from .refinement import make_stage
             from comfy_execution.graph import ExecutionBlocker
             plan=make_stage(graph_prompt,node_id,phase,draft_preset,vram_mode,use_lora)
+            if plan["phase"] in ("segments","rejoin"):
+                from .seams import radius
+                plan["seam_frames"]=radius(seam_frames)
+            if plan["phase"]=="segments":
+                plan["segment_seconds"]=segment_seconds
+                if prefer_shots:plan["prefer_shots"]=True
             # A separate CLI run owns its GPU allocation. Never wake or release a different server.
             return {"server_url":"http://127.0.0.1:8912","dapao_stage":plan},ExecutionBlocker(None)
         if not auto_release and graph_prompt and node_id is not None:

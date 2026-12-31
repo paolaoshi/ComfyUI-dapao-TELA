@@ -7,18 +7,21 @@ import logging
 DIRECT = "直接出片 · 原流程"
 DRAFT = "① 生成底片 · 保留采样"
 REFINE = "② 只做精修 · 复用底片"
-STAGES = [DIRECT,DRAFT,REFINE]
+SEQUENCE = "分段续拍 · 原生直出"
+REJOIN = "只修接缝 · 复用分段"
+MOVIE = "成片二阶 · 1080P"
+STAGES = [DIRECT,DRAFT,REFINE,SEQUENCE,REJOIN,MOVIE]
 FOLLOW = "跟随素材节点尺寸"
 LAND = "横版 1080P · 16:9"
 PORTRAIT = "竖版 1080P · 9:16"
 LAND720 = "横版 720P · 16:9"
 PORTRAIT720 = "竖版 720P · 9:16"
-PRESETS = [FOLLOW,LAND,PORTRAIT,LAND720,PORTRAIT720]
+PRESETS = [FOLLOW,LAND,PORTRAIT]
 AUTO = "自动 · 1080P 预设裁边"
 TRAINED = "模型原生 · 保留边缘"
 DOUBLE = "精确 2 倍"
 HD = "标准 720P · 横竖自动"
-SIZES = [AUTO,TRAINED,DOUBLE,HD]
+SIZES = [AUTO,TRAINED,DOUBLE]
 CHOOSE = "先生成底片或选择历史记录"
 DEFAULT_MODEL = "magi2_refiner_int8_convrot.safetensors"
 DEFAULT_ADAPTER = "magi2_refiner_distill_1step_lora.safetensors"
@@ -40,9 +43,10 @@ def _home():
 
 
 def draft_spec(preset,w,h,seconds):
+    if preset in (LAND720,PORTRAIT720):raise ValueError("720P 精修容易出现拖影，已停用。请改用原生直出或分段续拍。")
     if preset not in PRESETS or type(seconds) not in (int,float) or not 1<=seconds<=30:
         raise ValueError("请检查底片尺寸和时长。")
-    w,h={LAND:(896,512),PORTRAIT:(512,896),LAND720:(592,336),PORTRAIT720:(336,592)}.get(preset,(w,h))
+    w,h={LAND:(896,512),PORTRAIT:(512,896)}.get(preset,(w,h))
     if any(type(n) is not int or n%16 or not 128<=n<=2048 for n in [w,h]):
         raise ValueError("底片宽高需为 128 至 2048 范围内的 16 倍数。")
     frames=min(373,1+4*math.floor((seconds*12.5-1)/4+0.5))  # 377 frames exceed the 30 s limit
@@ -52,15 +56,8 @@ def draft_spec(preset,w,h,seconds):
 
 
 def dimensions(w,h,method):
+    if method==HD:raise ValueError("720P 精修已停用。请用原生直出或分段续拍。")
     if method not in SIZES:raise ValueError("请选择有效的精修尺寸。")
-    if method==HD or (method==AUTO and (w,h) in ((592,336),(336,592))):
-        # Select the Refiner output grid directly, without an intermediate 1080p decode.
-        if min(w,h)<=0 or abs(max(w,h)/min(w,h)/(16/9)-1)>.04:
-            raise ValueError("标准 720P 适合横版 16:9 或竖版 9:16。请选择宽屏底片，或改用模型原生。")
-        target=(1280,720) if w>h else (720,1280)
-        if w>=target[0] or h>=target[1]:
-            raise ValueError("精修底片须小于 720P。建议用 592×336 或 336×592，也可选择模型原生。")
-        return target,target
     def side(n,long):
         for a,b,m in (((15,7,112),(17,8,128)) if long else ((17,8,128),(15,7,112))):
             if n%m==0:return n*a//b
@@ -69,6 +66,7 @@ def dimensions(w,h,method):
     visible=internal
     if method==AUTO:
         visible={(1920,1088):(1920,1080),(1088,1920):(1080,1920)}.get(internal,internal)
+    if min(visible)==720:raise ValueError("720P 精修容易出现重影，已停止。请选原生直出或分段续拍。")
     return internal,visible
 
 
@@ -79,7 +77,7 @@ def _matches(value,n,slot):
 
 def make_stage(graph,owner,phase,preset,vram,lora):
     """Check the gated wiring before author outputs can be scheduled."""
-    if phase not in (DRAFT,REFINE) or preset not in PRESETS:
+    if phase not in (DRAFT,REFINE,SEQUENCE,REJOIN,MOVIE) or preset not in PRESETS:
         raise ValueError("请选择有效的两阶段模式和底片比例。")
     if not isinstance(graph,dict):raise ValueError("请加载 MAGI-2 TELA 专用画布。")
     nodes=[(k,x["inputs"]) for k,x in graph.items() if x.get("class_type")=="DapaoTelaMagi2Media"
@@ -89,11 +87,13 @@ def make_stage(graph,owner,phase,preset,vram,lora):
     finish=[x for x in graph.values() if x.get("class_type")=="DapaoTelaMagi2Refiner"
             and _matches(x.get("inputs",{}).get("options"),mid,1)]
     if len(finish)!=1:
-        raise ValueError("请把智能素材的高级选项接入一个精修工作台，并运行整张图。旧图可选「直接出片」。")
+        raise ValueError("请把智能素材的高级选项接入一个续拍与精修工作台，并运行整张图。旧图可选「直接出片」。")
     render=[x["inputs"] for x in graph.values() if x.get("class_type")=="TelaVideoRender"
             and _matches(x.get("inputs",{}).get("server"),owner,0)]
     if any(not all(_matches(node.get(k),mid,i) for k,i in (("advanced",1),("prompt",2),("size",3),("frames",4))) for node in render):
         raise ValueError("生成节点的提示词、尺寸、帧数和高级选项须来自同一个智能素材节点。")
+    if phase==MOVIE:return {"phase":"movie"}
+    if phase==REJOIN:return {"phase":"rejoin"}
     if phase==REFINE:return {"phase":FINISH}
     if len(render)!=1:
         raise ValueError("生成底片时请保留作者的视频生成节点，用于读取种子和步数，运行整张工作流。")
@@ -107,7 +107,7 @@ def make_stage(graph,owner,phase,preset,vram,lora):
         "window_blend","window_rope","decode_tensors","pix_fmt")) or opt.get("crf",-1)!=-1:
         raise ValueError("底片请使用作者节点默认设置，音频选 generate，seconds 保持 0。特殊参数请用直接出片。")
     if seed<0:seed=secrets.randbits(32)
-    return {"phase":BASE,"seed":seed,"steps":steps or (6 if lora else 16),"preset":preset,
+    return {"phase":"segments" if phase==SEQUENCE else BASE,"seed":seed,"steps":steps or (6 if lora else 16),"preset":preset,
             "vram_mode":vram,"use_lora":lora}
 
 
@@ -162,6 +162,10 @@ def options(cls):
     def choices(adapter):
         try:return list(_models(adapter)) or [DEFAULT_ADAPTER if adapter else DEFAULT_MODEL]
         except Exception:return [DEFAULT_ADAPTER if adapter else DEFAULT_MODEL]
+    try:
+        from .movie import catalog
+        history=catalog()
+    except Exception:history=[]
     try:takes=available(_home())
     except Exception:takes=[]
     return {"required":{"options":("TELA_OPTS",{"tooltip":"从智能素材节点的高级选项接入。"}),
@@ -169,9 +173,11 @@ def options(cls):
         "strength":("INT",{"default":220,"min":1,"max":600,"step":1,"display_name":"重绘强度",
                        "tooltip":"220 为训练值，120 更接近原片。复用同一底片可多次调整。"}),
         "output_size":(SIZES,{"default":AUTO,"display_name":"精修尺寸",
-                         "tooltip":"自动仅对 1920×1088 或 1088×1920 对称裁去 8 像素。其他比例保持模型训练尺寸。720P 预设用 592×336 或 336×592 底片，自动输出 1280×720 或 720×1280。其他宽屏底片强制 720P 可能出现拖影。"}),
+                         "tooltip":"自动仅对 1920×1088 或 1088×1920 对称裁去 8 像素。其他比例保持模型训练尺寸。720P 精修易产生重影，已停用。请用 #18 分段续拍或直接出片。"}),
         "refiner_model":(choices(False),{"display_name":"Refiner 模型"}),
-        "adapter":(choices(True),{"display_name":"一步精修 LoRA"})}}
+        "adapter":(choices(True),{"display_name":"一步精修 LoRA"})},
+        "optional":{"episode":(["先分段生成或选择历史任务"]+history,{"display_name":"续拍来源 · 接缝和二阶",
+            "tooltip":"选择已有续拍。原片用日期编号，包含 cut 的是手动重合成版。二阶固定为 1080P，沿用所选片的声音。"})}}
 
 
 def take_record(home,take,verify=True):
@@ -369,7 +375,7 @@ def finish(home,take,method,strength,model,adapter):
 
 class DapaoTelaMagi2Refiner:
     CATEGORY="dapao-TELA"
-    DESCRIPTION="先生成可预览底片，再从列表选取任意一次采样，只改强度和尺寸即可反复精修。"
+    DESCRIPTION="续拍可直接预览整片与每一段。只修接缝复用历史分段，不重新采样。1080P 使用先底片、再精修。720P 精修已停用。"
     FUNCTION="process"
     OUTPUT_NODE=True
     RETURN_TYPES=("STRING",)
@@ -380,14 +386,24 @@ class DapaoTelaMagi2Refiner:
     def IS_CHANGED(cls,**kwargs):return float("nan")
 
     @classmethod
-    def VALIDATE_INPUTS(cls,take,refiner_model,adapter):
+    def VALIDATE_INPUTS(cls,take,refiner_model,adapter,episode=None):
         # Validate against the current disk at execution only on the active branch.
         return True if all(isinstance(v,str) for v in (take,refiner_model,adapter)) else "底片或精修权重选择无效。"
 
-    def process(self,options,take,strength,output_size,refiner_model,adapter):
+    def process(self,options,take,strength,output_size,refiner_model,adapter,episode=None):
         from .runtime_manager import lock
         job=options.get("dapao_stage")
         if not job:return {"ui":{"stage":["direct"]},"result":("",)}
+        if job["phase"]=="movie":
+            from .movie import finish as master_movie
+            return master_movie(_home(),episode,strength,refiner_model,adapter)
+        if job["phase"]=="rejoin":
+            from .seams import repair
+            from .movie import group_for
+            return repair(_home(),group_for(episode),job["seam_frames"])
+        if job["phase"]=="segments":
+            from .segments import receipt
+            return receipt(job)
         home=_home()
         start=time.monotonic()
         with lock(home):

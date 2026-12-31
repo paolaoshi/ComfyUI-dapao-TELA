@@ -26,21 +26,15 @@ class StageTests(unittest.TestCase):
             self.assertEqual(ref.dimensions(*base,ref.DOUBLE),((base[0]*2,base[1]*2),)*2)
         self.assertEqual(ref.draft_spec(ref.LAND,480,720,4)[2],49)
         self.assertRaises(ValueError,ref.draft_spec,ref.FOLLOW,2048,2048,30)
-    def test_hd_presets_use_matched_ratio(self):
-        for preset,source,visible in [(ref.LAND720,(592,336),(1280,720)),(ref.PORTRAIT720,(336,592),(720,1280))]:
-            self.assertEqual(ref.draft_spec(preset,896,512,15),(*source,189))
-            self.assertEqual(ref.dimensions(*source,ref.AUTO),(visible,visible))
-            self.assertEqual(ref.dimensions(*source,ref.HD),(visible,visible))
-            self.assertNotEqual(ref.dimensions(*source,ref.TRAINED),(visible,visible))
-            self.assertEqual(ref.dimensions(*source,ref.DOUBLE)[0],tuple(2*i for i in source))
-    def test_hd_direct_landscape_and_portrait(self):
-        self.assertEqual(ref.SIZES[:3],[ref.AUTO,ref.TRAINED,ref.DOUBLE])
-        for shape in [(896,512),(848,480),(640,352),(608,336)]:
-            self.assertEqual(ref.dimensions(*shape,ref.HD),((1280,720),)*2)
-            self.assertEqual(ref.dimensions(*shape[::-1],ref.HD),((720,1280),)*2)
-    def test_hd_prevents_stretch_or_downscaling(self):
-        for shape in [(480,720),(512,512),(0,320),(1280,720),(720,1280),(1920,1088)]:
-            self.assertRaises(ValueError,ref.dimensions,*shape,ref.HD)
+    def test_retired_720_refiner(self):
+        self.assertNotIn(ref.HD,ref.SIZES)
+        self.assertNotIn(ref.LAND720,ref.PRESETS)
+        self.assertNotIn(ref.PORTRAIT720,ref.PRESETS)
+        self.assertRaises(ValueError,ref.dimensions,896,512,ref.HD)
+        for x,y in [(592,336),(336,592),(608,336),(336,608)]:
+            self.assertRaises(ValueError,ref.dimensions,x,y,ref.AUTO)
+        self.assertRaises(ValueError,ref.draft_spec,ref.LAND720,896,512,15)
+
     def test_max_and_min_duration(self):
         for seconds in [1+i*.5 for i in range(59)]:
             f=ref.draft_spec(ref.PORTRAIT,0,0,seconds)[2]

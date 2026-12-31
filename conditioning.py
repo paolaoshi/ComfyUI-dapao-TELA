@@ -108,7 +108,7 @@ def _target_rows(width, height, seconds, fps):
 def _limit(rows):
     if rows > _MAX_ROWS:
         raise ValueError(f"生成与参考素材共需 {rows} 行，超过此 TELA 引擎 {_MAX_ROWS} 行上限。"
-                         "请缩短时长、降低分辨率或减少参考素材。")
+                         "可在 #21 容量预检中缩小参考视频、裁短选段或减少图片。仅目标超限时请在 #18 缩短每段或降低输出尺寸。")
 
 
 def _shape(tensor, *limits):
