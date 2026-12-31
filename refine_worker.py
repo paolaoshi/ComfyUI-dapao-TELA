@@ -11,6 +11,12 @@ source=Path(task["source"])
 base=task["base"]
 ui=home.parent/"ComfyUI"
 models=ui/"models"
+selected=task.get("model_files",base.get("model_files",{}) if isinstance(base,dict) else {})
+turbo_dir=Path(selected["turbo-vae"]).parent if selected.get("turbo-vae") else models/"vae/turbo_vae"
+audio_name=base.get("audio_decoder","ear_vae") if isinstance(base,dict) else "ear_vae"
+audio_dir=models/"vae"/(audio_name if audio_name not in ("auto","") else "ear_vae")
+if audio_dir.resolve().parent!=(models/"vae").resolve() and not audio_dir.resolve().is_relative_to((models/"vae").resolve()):
+    raise ValueError("音频 VAE 路径无效。")
 root=home.parent/"MAGI2_runtime"
 cuda=root/"packages/triton/backends/nvidia"
 os.environ.update(CUDA_HOME=str(cuda),CUDA_PATH=str(cuda),TRITON_DEFAULT_FP_FUSION="1",TRITON_CACHE_DIR=str(root/"jit"))
@@ -132,7 +138,7 @@ def main():
         gc.collect();torch.cuda.empty_cache()
     t1=time.monotonic()
     tile=384 if w*h*n>240000000 else 512
-    images,audio,fps=pipeline.decode_samples(samples,models/"vae/turbo_vae",models/"vae/ear_vae",tile_size=tile,
+    images,audio,fps=pipeline.decode_samples(samples,turbo_dir,audio_dir,tile_size=tile,
                             audio_stats_override=str(models/"diffusion_models/audio_latent_stats.safetensors"))
     info.update(decode_s=round(time.monotonic()-t1,3),tile=tile,decode_peak_gib=round(torch.cuda.max_memory_allocated()/2**30,3))
     expected=n*(2 if task["refine"] else 1)
@@ -240,7 +246,7 @@ def movie_pass():
     del weights
     result['refine_peak_gib']=round(torch.cuda.max_memory_allocated()/2**30,3)
     gc.collect();torch.cuda.empty_cache();torch.cuda.reset_peak_memory_stats()
-    turbo=get_turbo_vaed(str(models/'vae/turbo_vae'),dev,torch.bfloat16)
+    turbo=get_turbo_vaed(str(turbo_dir),dev,torch.bfloat16)
     vf=f'crop={ow}:{oh}:{(w-ow)//2}:{(h-oh)//2},scale=out_color_matrix=bt709:out_range=tv,format=yuv420p'
     args=[ff,'-nostdin','-v','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s',f'{w}x{h}','-r','25','-i','pipe:0',
           '-i',str(source),'-map','0:v:0','-map','1:a:0','-vf',vf,'-c:v','libx264','-preset','fast','-crf','13',

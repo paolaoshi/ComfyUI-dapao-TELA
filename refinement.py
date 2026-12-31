@@ -290,7 +290,7 @@ def draft(job,home):
             or mgr.fingerprint(exe)!=mgr._R2_FILES):
         raise RuntimeError("保留底片需要已验证的 R2 采样数据导出支持。其他版本仍可走直接出片。")
     free=_available(home)
-    opts,env=mgr.paths(home,without_lora=not job["use_lora"])
+    opts,env=mgr.paths(home,without_lora=not job["use_lora"],**({"model_overrides":job["models"]} if job.get("models") else {}))
     budget=opts[opts.index("--vram-budget")+1]
     if job["vram_mode"]=="自动" and budget.lower()=="2gb":
         budget=mgr.task_budget(free,job["rows"]) or budget
@@ -318,7 +318,7 @@ def draft(job,home):
     elapsed=time.monotonic()-started
     if not sample.is_file():raise RuntimeError("引擎未保留采样数据。")
     meta=dict(version=1,id=take,seed=job["seed"],width=w,height=h,frames=n,fps=12.5,
-              preset=job["preset"],steps=job["steps"],key=key,weight_budget=budget,
+              preset=job["preset"],steps=job["steps"],key=key,weight_budget=budget,model_files=job.get("models",{}),audio_decoder=job.get("audio_decoder","ear_vae"),
               lora="--lora" in opts,spark=job["spark"],spark_topk=job["ratio"],sample_s=round(elapsed,3),
               prompt_sha256=hashlib.sha256(prompt.encode("utf8")).hexdigest())
     mgr.write(folder/"base.json",meta)

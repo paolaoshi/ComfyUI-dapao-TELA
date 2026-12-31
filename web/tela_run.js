@@ -1,0 +1,446 @@
+import {app} from "../../scripts/app.js";
+import {api} from "../../scripts/api.js";
+import {visibleWhen} from "./tela_visibility.js";
+
+const SETTINGS="DapaoTelaMagi2Generate", VIDEO="DapaoTelaMagi2Video";
+const panels=new WeakMap();
+const field=(n,k)=>n?.widgets?.find(w=>w.name===k);
+const get=(n,k)=>field(n,k)?.value;
+const wired=(n,k)=>n.inputs?.some(x=>x.name===k&&x.link!=null);
+const css=[
+  ":host{display:block;font:14px/1.5 'Microsoft YaHei UI','Segoe UI',sans-serif;color:#f1f6fa;background:#14212b;height:100%;min-width:0;overflow:auto;border:1px solid #324957;border-radius:10px;box-sizing:border-box;scrollbar-width:thin}",
+  "*{box-sizing:border-box}section{padding:14px;display:grid;gap:12px}label,.row{display:flex;align-items:center;gap:12px;justify-content:space-between;color:#c3d4df;min-width:0}",
+  "button,input,select{background:#203341;border:1px solid #3b5666;border-radius:6px;color:#e3eef7;font:inherit;min-width:0;min-height:33px;padding:5px 9px}button,select{cursor:pointer}button:hover,input:hover,select:hover{border-color:#53c9db}",
+  "input{width:100%;font-variant-numeric:tabular-nums}button:disabled,input:disabled,select:disabled{opacity:.6;cursor:default}.pair{display:grid;grid-template-columns:1fr 1fr;gap:18px}select{min-width:90px}",
+  ".seed{display:grid;grid-template-columns:72px minmax(100px,1fr) auto;gap:10px}button[role=switch]{border:0;display:flex;gap:9px;padding:0;align-items:center;background:none}",
+  "button[role=switch]:after{content:'';display:inline-block;width:35px;height:19px;border-radius:12px;background:radial-gradient(circle at 9.5px 50%,#deebf3 6px,transparent 7px),#486070}",
+  "button[aria-checked=true]{color:#75dcec}button[aria-checked=true]:after{background:radial-gradient(circle at 25.5px 50%,#082331 6px,transparent 7px),#42c6e5}",
+  "small{font-size:12px;color:#a9c2d2}p{margin:0;color:#a9c2d2;overflow-wrap:anywhere;white-space:pre-line}hr{height:1px;background:#324957;border:0;width:100%;margin:0}",
+    "[hidden]{display:none!important}"
+].join("");
+function upstream(n,key){
+    const i=n.inputs?.findIndex(x=>x.name===key);
+    try{return i>=0?n.getInputNode(i):null;}catch{return null;}
+}
+function edit(n,name,v){
+    const w=field(n,name);
+    if(!w||w.value===v||wired(n,name))return;
+    n.graph?.beforeChange?.(n);
+    try{w.value=v;w.callback?.(v);n.graph?.change?.();n.setDirtyCanvas?.(true,true);}
+    finally{n.graph?.afterChange?.(n);}
+}
+function panel(n,key,height){
+    const host=document.createElement("div");
+    host.className=key;
+    const root=host.attachShadow({mode:"open"});
+    const style=document.createElement("style");style.textContent=css;root.append(style);
+    const box=document.createElement("section");root.append(box);
+    const w=n.addDOMWidget(key,key,host,{serialize:false,hideOnZoom:false,getHeight:()=>height,
+        getMinHeight:()=>height,getMaxHeight:()=>height,surfaces:{canvas:"shown",vueNode:"shown",panel:"never"}});
+    w.serialize=false;w.computeSize=width=>[width,height];
+    for(const type of ["mousedown","pointerdown","dblclick","wheel","keydown","keyup"])host.addEventListener(type,e=>e.stopPropagation());
+    return {host,root,box,el:s=>box.querySelector(s)};
+}
+let loraTip="";
+function setup(n){
+    const keys=["seed","control_after_generate","steps","use_lora","vram_mode","auto_release"];
+    if(!keys.every(k=>field(n,k)))return;
+    const {host,root,box,el}=panel(n,"dapao-tela-run",245);
+    keys.forEach(k=>visibleWhen(n,k,false));
+    box.innerHTML='<div class="seed row"><span>随机种子</span><input aria-label="随机种子" type="number" min="0" max="4294967295" step="1"><button role="switch" aria-label="锁定种子" data-k="control_after_generate">锁定种子</button></div>'+
+        '<small class="seedHint"></small><hr><div class="pair"><div class="row accel">加速 LoRA<button role="switch" aria-label="加速 LoRA" data-k="use_lora"></button></div><label>采样步数<select aria-label="采样步数"></select></label></div>'+
+        '<small class="speed"></small><div class="pair"><label>显存模式<select aria-label="显存模式"></select></label><div class="row release">自动释放显存<button role="switch" aria-label="自动释放显存" data-k="auto_release"></button></div><small class="released">完成后自动释放显存</small></div>';
+    el(".accel").title=loraTip;
+    const seed=el("input"),steps=el('[aria-label="采样步数"]'),mem=el("select[aria-label=显存模式]");
+    for(const v of field(n,"vram_mode").options.values)mem.add(new Option(v,v));
+    const lock=()=>get(n,"control_after_generate")==="fixed";
+    const media=()=>n.graph?._nodes?.find(x=>x.type==="DapaoTelaMagi2Media"&&upstream(x,"server")===n);
+    let sig="";
+    const draw=()=>{
+        const fps=Number(get(media(),"fps"));
+        const current=JSON.stringify([fps,...keys.map(k=>[get(n,k),wired(n,k)])]);
+        if(sig===current)return;
+        sig=current;
+        if(root.activeElement!==seed)seed.value=get(n,"seed");
+        seed.disabled=!!wired(n,"seed");
+        el(".seedHint").textContent=lock()?"输入不变，再点运行只精修原片。换种子可生成新视频。":"每次运行更换种子。要精修，请先锁定种子再生成。";
+        const on=!!get(n,"use_lora");
+        const count=get(n,"steps");
+        if(!steps.length){
+            for(let i=4;i<=10;i++)steps.add(new Option(i+" 步",String(i)));
+            const group=document.createElement("optgroup");group.label="其他步数";
+            for(let i=1;i<=100;i++)if(i<4||i>10)group.append(new Option(i+" 步",String(i)));
+            steps.append(group);
+        }
+        steps.value=count;steps.disabled=!!wired(n,"steps");mem.value=get(n,"vram_mode");mem.disabled=!!wired(n,"vram_mode");
+        el(".speed").textContent=on?(loraTip.includes("DMD2 V3")?"DMD2 V3 建议 4–6 步。":"请按当前加速模型选择步数。"):"关闭加速后，建议先试 16 步。";
+        for(const b of box.querySelectorAll("button")){
+            const k=b.dataset.k,isLock=k==="control_after_generate",value=isLock?lock():get(n,k);
+            b.setAttribute("aria-checked",String(value));b.disabled=!!wired(n,isLock?"seed":k);
+            if(!isLock)b.textContent=value?"开启":"关闭";
+        }
+        el(".release").hidden=fps===12.5;el(".released").hidden=fps!==12.5;
+    };
+    seed.onchange=()=>{if(seed.value!==""&&seed.checkValidity())edit(n,"seed",Number(seed.value));seed.value=get(n,"seed");draw();};
+    seed.onkeydown=e=>{if(e.key==="Enter")seed.blur();};
+    steps.onchange=()=>{edit(n,"steps",Number(steps.value));draw();};
+    mem.onchange=()=>{edit(n,"vram_mode",mem.value);draw();};
+    for(const b of box.querySelectorAll("button"))b.onclick=()=>{
+        const k=b.dataset.k;
+        edit(n,k,k==="control_after_generate"?(lock()?"randomize":"fixed"):!get(n,k));
+        draw();
+    };
+    return {host,draw};
+}
+function video(n){
+    const {host,box,el}=panel(n,"dapao-tela-video",172);
+    box.style.cssText="padding:12px;gap:7px";
+    box.innerHTML='<strong>等待运行</strong><p class="next"></p><small class="dims"></small><small class="path"></small>';
+    const head=el("strong"),next=el(".next"),dims=el(".dims"),path=el(".path");
+    let active="",promptId="",last="",stage="",stamp="";
+    const linkedSave=()=>n.graph?._nodes?.find(x=>x.type==="SaveVideo"&&upstream(x,"video")===n);
+    const origin=()=>upstream(n,"options");
+    function state(title,hint){
+        head.textContent=title;next.textContent=hint;
+    }
+    function draw(){
+        const media=origin(),control=media&&upstream(media,"server");
+        let w=Number(get(media,"width")),h=Number(get(media,"height"));
+        const fps=Number(get(media,"fps"));
+        if(!w||!h){state("请连接智能素材节点","");return;}
+        const size=field(n,"output_size"),kind=size.options.values.indexOf(size.value);
+        const base=w+"×"+h;
+        if(fps===25&&kind===0&&base==="1280×720"){w=896;h=512;}
+        if(fps===25&&kind===0&&base==="720×1280"){w=512;h=896;}
+        const nearest=x=>x%1===.5?2*Math.round((x-.5)/2):Math.round(x);
+        const side=(x,long)=>x%(long?112:128)===0?x*(long?15/7:17/8):x%(long?128:112)===0?x*(long?17/8:15/7):nearest(x*17/128)*16;
+        let pair=kind===2?[w*2,h*2]:[side(w,w>h),side(h,h>w)].map(Math.round);
+        if(!kind&&pair.includes(1920)&&pair.includes(1088))pair=pair.map(d=>d===1088?1080:d);
+        const caption=Math.min(...pair)===720?"720P 精修易重影，已停用。请更换精修尺寸。":
+          "原片 "+base+" · "+fps+" 帧/秒　→　精修 "+pair.join("×")+" · 25 帧/秒";
+        if(dims.textContent!==caption)dims.textContent=caption;
+        const save=linkedSave(),prefix=get(save,"filename_prefix")||"";
+        const info=JSON.stringify([get(control,"seed"),get(control,"steps"),get(control,"use_lora"),get(media,"prompt"),
+            get(media,"assets"),get(media,"seconds"),base,fps]);
+        if(!active&&info!==stamp){
+            if(stamp)last="";
+            stamp=info;
+            if(!last)state("等待运行","首次运行生成原片。保留种子和输入，再点运行只精修。");
+        }
+        if(!last){
+            const dest=save?"保存到 ComfyUI/output/"+prefix.split("/").slice(0,-1).join("/"):"请连接「保存视频」节点";
+            if(path.textContent!==dest)path.textContent=dest;
+        }
+    }
+    const listen=[];
+    function listenTo(name,fn){
+        const handler=e=>fn(e.detail||{});
+        listen.push([name,handler]);api.addEventListener(name,handler);
+    }
+    const is=(a,b)=>a!=null&&b!=null&&String(a)===String(b);
+    listenTo("executing",ev=>{
+        const id=typeof ev==="object"?ev.display_node??ev.node:ev;
+        if(is(id,origin()?.id)){
+            active="media";last="";stage="";promptId=ev.prompt_id||"";
+            state("正在准备素材","正在检查种子、参考素材和生成参数。");
+        }else if(is(id,n.id)){
+            active="process";state("正在处理视频","正在匹配原片。");
+        }else if(is(id,linkedSave()?.id)){
+            active="saving";state("正在保存视频","保存完成后可在下方播放。");
+        }
+    });
+    listenTo("dapao.tela.stage",ev=>{
+        if(!is(ev.node,n.id)||promptId&&ev.prompt_id&&ev.prompt_id!==promptId)return;
+        active=stage=ev.stage;
+        state(stage==="refine"?"正在精修原片":"正在生成原片",stage==="refine"?"已找到相同输入，跳过主模型。":"由本机 TELA 生成，完成后自动保存。");
+    });
+    listenTo("progress",ev=>{
+        if(!is(ev.node,n.id)||!["refine","base"].includes(active)||!ev.max)return;
+        if(ev.value>=ev.max)next.textContent="正在解码视频和声音。";
+        else next.textContent=(stage==="refine"?"精修":"生成")+"进度 "+ev.value+" / "+ev.max;
+    });
+    listenTo("executed",ev=>{
+        if(!is(ev.display_node??ev.node,linkedSave()?.id))return;
+        const output=ev.output||{};
+        const f=Object.values(output).flat().find(x=>x?.filename);
+        active="";last=stage||"base";
+        state(stage==="refine"?"精修视频已保存":"原片已保存",stage==="refine"?"精修与原片分别保存。":"满意就保持种子和输入，再点运行精修。");
+        if(f)path.textContent="ComfyUI/output/"+[f.subfolder,f.filename].filter(Boolean).join("/");
+    });
+    for(const type of ["execution_error","execution_interrupted"])listenTo(type,ev=>{
+        if(active&&(!promptId||!ev.prompt_id||promptId===ev.prompt_id)){
+            active="";state(type==="execution_error"?"运行失败":"运行已停止","请查看 ComfyUI 的任务信息。");
+        }
+    });
+    return {host,draw,done(data){
+        stage=data.stage?.[0]||stage;
+        active="saving";
+        state(stage==="refine"?"精修完成，正在保存":"生成完成，正在保存","种子 "+data.seed?.[0]);
+    },stop(){for(const [name,fn]of listen)api.removeEventListener(name,fn);}};
+}
+function mount(n){
+    if(!n.addDOMWidget||panels.has(n))return;
+    const p=n.comfyClass===SETTINGS?setup(n):n.comfyClass===VIDEO?video(n):null;
+    if(!p)return;
+    panels.set(n,p);
+    const timer=setInterval(()=>{if(p.host.isConnected)p.draw();},300);
+    const prior=n.onRemoved;
+    n.onRemoved=function(...args){clearInterval(timer);p.stop?.();panels.delete(n);return prior?.apply(this,args);};
+    requestAnimationFrame(p.draw);
+}
+app.registerExtension({
+    name:"dapao.tela.magi2.run",
+    beforeRegisterNodeDef(Type,def){
+        if(def.name===SETTINGS)loraTip=def.input.required.use_lora[1].tooltip;
+        if(def.name!==VIDEO)return;
+        const prior=Type.prototype.onExecuted;
+        Type.prototype.onExecuted=function(data){const result=prior?.apply(this,arguments);mount(this);panels.get(this)?.done(data);return result;};
+    },
+    nodeCreated(n){if([SETTINGS,VIDEO].includes(n.comfyClass))mount(n);},
+    loadedGraphNode(n){if([SETTINGS,VIDEO].includes(n.comfyClass)){mount(n);panels.get(n)?.draw();}}
+});
+
+// A single generation panel on #21. ComfyUI still owns the widgets and queue.
+const STUDIO="DapaoTelaMagi2Studio", REFINE="DapaoTelaMagi2Refine";
+export function mountStudio(n,refreshMedia){
+    if(panels.has(n))return;
+    const keys=["width","height","seconds","fps","seed","control_after_generate","steps","vram_mode","auto_release",
+        "use_lora","spark_enabled","spark_topk","checkpoint","text_encoder","vae","audio_decoder","turbo_vae","lora","lora_strength",
+        "sampler","shift","knots","step_cache","ref_tokens","ref_cache","latent_upscaler","controlnet","spark_warmup","extra_options"];
+    if(!keys.slice(0,18).every(k=>field(n,k)))return;
+    for(const k of keys){
+        const w=field(n,k);if(!w)continue;
+        visibleWhen(n,k,false);
+        if(w.inputEl)w.inputEl.style.display="none";
+        if(k==="extra_options"&&w.options?.getHeight){
+            w.options.getHeight=()=>0;w.options.getMinHeight=()=>0;w.options.getMaxHeight=()=>0;
+        }
+    }
+    const {box,root,el,host}=panel(n,"dapao-tela-run",565);
+    const sheet=document.createElement("style");
+    sheet.textContent=[
+        "section{gap:8px;padding:12px 14px;color-scheme:dark}.grid{display:grid;gap:8px 12px;align-items:center;min-width:0}",
+        ".seedrow{grid-template-columns:minmax(165px,1fr) auto auto auto auto;gap:7px;align-items:center}.seedrow button{font-size:13px;min-height:32px;padding:4px 7px;white-space:nowrap}.seedrow button[aria-pressed=true]{color:#0b2834;background:#58cee1;border-color:#80dbea;font-weight:600}.hint{white-space:nowrap}.modelLabel label{flex:1;min-width:0}",
+        ".two{grid-template-columns:repeat(2,minmax(0,1fr))}.four{grid-template-columns:repeat(4,minmax(0,1fr))}",
+        ".three{grid-template-columns:1.13fr 1fr .88fr}.two label{display:grid;grid-template-columns:76px minmax(0,1fr);gap:6px}",
+        "input,select{height:32px;min-height:32px;padding:3px 6px;font:13px/1.3 'Microsoft YaHei UI',sans-serif;width:100%;min-width:0;text-overflow:ellipsis}",
+        "label,.row{font-size:13px;color:#c3d4df;gap:7px;white-space:nowrap;min-width:0}input:invalid{border-color:#f9ac73}",
+        ".preview,.live{background:#1b303e;color:#87e5f3;padding:6px 9px;border-radius:6px;font-size:13px;line-height:1.45;overflow-wrap:anywhere}",
+        ".live{display:grid;grid-template-columns:auto 1fr;column-gap:13px;align-items:center}.live small{font-size:12px;overflow-wrap:anywhere}",
+        ".bad{color:#ffb77f}.live strong{font-size:14px}.wide{grid-template-columns:1fr auto auto}.opts{grid-template-columns:1fr 1fr .9fr}",
+        "select option{background:#203341}.hint{color:#a9c2d2;font-size:12px}button[role=switch]{white-space:nowrap;font-size:13px}",
+        ".slot{display:flex;justify-content:space-between;gap:8px;align-items:center}.slot .hint{flex:1;text-align:right}",
+        ".lora{grid-template-columns:1.36fr 1fr .76fr}.accel{grid-template-columns:.78fr .83fr 1fr 1.1fr}"
+    ].join("");
+    root.append(sheet);
+    const select=(k,name)=>'<label>'+name+'<select data-k="'+k+'" aria-label="'+name+'"></select></label>';
+    const number=(k,name,min,max,step)=>'<label>'+name+'<input type="number" data-k="'+k+'" aria-label="'+name+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>';
+    const toggle=(k,name)=>'<button type="button" role="switch" data-k="'+k+'" aria-label="'+name+'">'+name+'</button>';
+    const grid=(style,...cells)=>'<div class="grid '+style+'">'+cells.join("")+'</div>';
+    box.innerHTML=grid("two",select("ratio","画面比例"),select("resolution","分辨率"))+
+        grid("four",number("width","宽度",128,2048,16),number("height","高度",128,2048,16),number("seconds","时长（秒）",1,30,.5),select("fps","帧率"))+
+        '<div class="preview"></div>'+
+        grid("seedrow",number("seed","随机种子",0,4294967295,1),
+            '<button type="button" data-seed="new">随机一次并固定</button>',
+            '<button type="button" data-seed="random">每次随机</button>',
+            '<button type="button" data-seed="fixed">固定种子</button>',
+            '<button type="button" data-seed="last">用上次种子</button>')+
+        grid("accel",toggle("use_lora","加速 LoRA"),select("steps","采样步数"),toggle("spark_enabled","Spark 加速"),number("spark_topk","保留比例",.05,.95,.05))+
+        grid("opts",select("vram_mode","显存模式"),'<span class="hint speed"></span>','<div class="slot">'+toggle("auto_release","自动释放显存")+'<small class="auto">完成后自动释放显存</small></div>')+
+        '<hr>'+
+        select("checkpoint","主模型")+select("text_encoder","文本编码器")+
+        grid("two",select("vae","图像 VAE"),select("audio_decoder","音频 VAE"))+
+        select("turbo_vae","视频解码器")+
+        grid("wide",select("lora","加速 LoRA 文件"),number("lora_strength","强度",0,2,.05))+
+        '<div class="live"><strong>等待运行</strong><small></small></div>';
+    const ui=k=>el('[data-k="'+k+'"]'),val=k=>get(n,k);
+    const ratios=["16:9","9:16","1:1","4:3","3:4","3:2","2:3","4:5","5:4","2:1","1:2","21:9","9:21"];
+    const resList=[256,320,384,432,480,512,576,640,720,768,864,960,1088];
+    const megapixels=[.1,.2,.25,.3,.4,.5,.6,.75,.8,1,1.2,1.5,2];
+    const ratio=ui("ratio"),resolution=ui("resolution");
+    for(const item of ratios)ratio.add(new Option(item,item));
+    ratio.add(new Option("自定义","custom"));
+    for(const v of resList)resolution.add(new Option("短边 "+v+"P",String(v)));
+    for(const mp of megapixels)resolution.add(new Option(mp+" 百万像素","mp"+mp));
+    resolution.add(new Option("自定义宽高","custom"));
+    const choices=(k,values,fn=x=>x)=>{
+        for(const v of values)ui(k).add(new Option(fn(v),String(v)));
+    };
+    for(const k of ["vram_mode","checkpoint","text_encoder","vae","audio_decoder","turbo_vae","lora"]){
+        choices(k,field(n,k).options.values);
+    }
+    choices("fps",[12.5,25],v=>v+" fps");
+    choices("steps",[4,5,6,7,8,9,10,12,16,20,24,30],v=>v+" 步");
+    const other=document.createElement("optgroup");other.label="其他步数";
+    for(let i=1;i<=100;i++)if(!Array.from(ui("steps").options).some(o=>o.value===String(i)))other.append(new Option(i+" 步",String(i)));
+    ui("steps").append(other);
+    const sides=()=>[Number(val("width")),Number(val("height"))];
+    const align=x=>Math.max(128,Math.min(2048,Math.round(x/16)*16));
+    const state=()=>n.properties?.dapao_size;
+    const storeSize=()=>{n.properties.dapao_size={ratio:ratio.value,res:resolution.value,wh:sides().join("x")};};
+    function restoreSize(){
+        const [w,h]=sides(),saved=state();
+        if(saved?.wh===w+"x"+h){
+            if(!Array.from(resolution.options).some(o=>o.value===saved.res))resolution.add(new Option("短边 "+saved.res+"P",saved.res));
+            ratio.value=saved.ratio;resolution.value=saved.res;return;
+        }
+        ratio.value=ratios.find(v=>{
+            const [x,y]=v.split(":").map(Number);
+            return w>h?align(h*x/y)===w:align(w*y/x)===h;
+        })||"custom";
+        resolution.value=resList.includes(Math.min(w,h))?String(Math.min(w,h)):"custom";
+    }
+    function resize(){
+        if(resolution.value==="custom"){storeSize();return;}
+        const [x,y]=ratio.value==="custom"?sides():ratio.value.split(":").map(Number);
+        const size=resolution.value;
+        const s=size.startsWith("mp")?Math.sqrt(Number(size.slice(2))*1e6/(x*y)):Number(size)/Math.min(x,y);
+        if(Math.max(x*s,y*s)>2056||Math.min(x*s,y*s)<120){
+            restoreSize();el(".preview").textContent="这个比例和档位超出 128–2048 像素范围，请换小一点的档位或自定义宽高。";return;
+        }
+        edit(n,"width",align(x*s));edit(n,"height",align(y*s));
+        storeSize();draw(true);refreshMedia();
+    }
+    ratio.onchange=()=>{
+        if(ratio.value==="custom"){resolution.value="custom";storeSize();ui("width").focus();return;}
+        if(resolution.value==="custom"){
+            const short=String(Math.min(...sides()));
+            if(!Array.from(resolution.options).some(o=>o.value===short))resolution.add(new Option("短边 "+short+"P",short));
+            resolution.value=short;
+        }
+        resize();
+    };
+    resolution.onchange=()=>{if(resolution.value==="custom"){ratio.value="custom";storeSize();ui("width").focus();}else resize();};
+    let signature="",status="",lastSeed=Number.isInteger(n.properties?.dapao_last_seed)?n.properties.dapao_last_seed:null,active=false,lastID="";
+    function message(title,detail){
+        el(".live strong").textContent=title;el(".live small").textContent=detail;
+    }
+    function downstream(type,node){
+        return n.graph?._nodes?.find(x=>x.type===type&&upstream(x,"video")===node);
+    }
+    const branch=()=>downstream(REFINE,n);
+    const enabled=()=>branch()?.mode===0;
+    const locked=()=>val("control_after_generate")==="fixed";
+    function draw(force=false){
+        const sig=JSON.stringify([enabled(),...keys.map(k=>[val(k),wired(n,k)])]);
+        if(!force&&sig===signature)return;
+        signature=sig;
+        restoreSize();
+        const [w,h]=sides(),fps=Number(val("fps")),sec=Number(val("seconds")),req=Math.ceil(sec*fps-1e-6);
+        const frames=fps===12.5?Math.min(373,1+4*Math.round((sec*fps-1)/4)):2+4*Math.ceil((req-2)/4);
+        el(".preview").textContent=w+" × "+h+"　·　"+(w*h/1e6).toFixed(3)+" MP　·　"+fps+" 帧/秒　·　"+frames+" 帧　·　预计 "+(frames/fps).toFixed(2)+" 秒";
+        for(const e of box.querySelectorAll("[data-k]")){
+            const k=e.dataset.k;
+            if(!field(n,k))continue;
+            const current=val(k);
+            e.disabled=!!wired(n,k);
+            if(e.tagName==="BUTTON"){
+                const on=k==="control_after_generate"?locked():!!current;
+                e.setAttribute("aria-checked",String(on));e.title=on?"已开启":"已关闭";
+            }else if(root.activeElement!==e||e.tagName==="SELECT"){
+                if(e.tagName==="SELECT"&&!Array.from(e.options).some(o=>o.value===String(current))){
+                    e.add(new Option("缺少 "+current,String(current)));
+                }
+                e.value=String(current);
+                e.title=String(current);
+            }
+        }
+        for(const b of box.querySelectorAll("[data-seed]")){
+            const action=b.dataset.seed;
+            b.disabled=!!wired(n,"seed")||(action==="last"&&lastSeed==null);
+            if(action==="last")b.title=lastSeed==null?"生成视频后可用":"恢复种子 "+lastSeed+" 并固定";
+            if(action==="fixed"||action==="random")b.setAttribute("aria-pressed",String(action==="fixed"?locked():!locked()));
+        }
+        ui("lora").disabled=ui("lora_strength").disabled=!val("use_lora");
+        ui("spark_topk").disabled=!val("spark_enabled");
+        ui("auto_release").hidden=fps===12.5;el(".auto").hidden=fps!==12.5;
+        const v=String(val("lora")).match(/dmd2_v(\d+)_4-6step/i);
+        el(".speed").textContent=!val("use_lora")?"关闭加速后可先试 16 步。":v?"DMD2 V"+v[1]+" 建议 4–6 步。":"采样步数按所选模型设置。";
+        const current=JSON.stringify([sides(),fps,sec,val("seed"),val("steps"),val("use_lora"),val("spark_enabled"),val("prompt"),val("assets"),enabled()]);
+        if(!active&&current!==status){
+            status=current;
+            message(enabled()?"精修已开启":"精修已关闭",enabled()?"保留同一种子与输入，再运行只精修。新输入先保存原片。":"点击运行保存原片。满意后选中 #24，按 Ctrl+B 启用精修，再运行。");
+        }
+    }
+    for(const b of box.querySelectorAll("[data-seed]"))b.onclick=()=>{
+        const action=b.dataset.seed;
+        if(action==="last"&&lastSeed==null)return;
+        if(action==="new"){
+            let value=val("seed");
+            do{value=crypto.getRandomValues(new Uint32Array(1))[0];}while(value===val("seed"));
+            edit(n,"seed",value);
+        }else if(action==="last")edit(n,"seed",lastSeed);
+        edit(n,"control_after_generate",action==="random"?"randomize":"fixed");
+        draw(true);
+    };
+    for(const e of box.querySelectorAll("[data-k]")){
+        const k=e.dataset.k;
+        if(k==="ratio"||k==="resolution")continue;
+        if(e.tagName==="BUTTON"){
+            e.onclick=()=>{
+                if(k==="control_after_generate"&&!locked()&&lastSeed!=null)edit(n,"seed",lastSeed);
+                edit(n,k,k==="control_after_generate"?(locked()?"randomize":"fixed"):!val(k));draw(true);
+            };
+        }else{
+            const manual=k==="width"||k==="height";
+            const set=()=>{
+                if(e.type==="number"&&(!e.value||!e.checkValidity()))return;
+                if(k==="seed"&&!locked())edit(n,"control_after_generate","fixed");
+                const numeric=typeof val(k)==="number";
+                edit(n,k,numeric?Number(e.value):e.value);
+                if(manual){ratio.value=resolution.value="custom";storeSize();}
+                draw(true);refreshMedia();
+            };
+            if(e.type==="number"){
+                e.oninput=set;
+                e.onblur=()=>{
+                    if(e.value&&manual&&!e.checkValidity()){e.value=align(Number(e.value));set();}
+                    e.value=val(k);
+                };
+                e.onkeydown=ev=>{if(ev.key==="Enter")e.blur();};
+            }else e.onchange=set;
+        }
+    }
+    const listeners=[];
+    function listen(type,handle){const fn=e=>handle(e.detail||{});listeners.push([type,fn]);api.addEventListener(type,fn);}
+    const same=(a,b)=>a!=null&&b!=null&&String(a)===String(b);
+    function ours(id){return same(id,n.id)||same(id,branch()?.id);}
+    let phase="";
+    listen("dapao.tela.stage",ev=>{
+        if(!ours(ev.node))return;
+        lastID=ev.prompt_id;active=true;phase=ev.stage;
+        const label={media:"正在检查素材和原片",base:"正在生成原片",refine:"正在精修原片"};
+        message(label[phase],phase==="refine"?"已跳过主模型。":"完成后自动保存。");
+    });
+    listen("progress",ev=>{
+        if(!ours(ev.node)||!active||!ev.max||phase==="media")return;
+        el(".live small").textContent=ev.value>=ev.max?"正在解码视频和声音。":("进度 "+ev.value+" / "+ev.max);
+    });
+    listen("executed",ev=>{
+        const id=ev.display_node??ev.node;
+        if(ours(id)){
+            const k=ev.output?.stage?.[0];
+            if(ev.output?.seed?.length){lastSeed=ev.output.seed[0];n.properties.dapao_last_seed=lastSeed;draw(true);}
+            if(k==="refine")phase="refine";
+            if(k==="reuse")phase="reuse";
+            active=true;
+            message(k==="reuse"?"已复用原片":k==="refine"?"精修完成":"原片完成","正在准备保存。");
+        }
+        const save=downstream("SaveVideo",branch())||downstream("SaveVideo",n);
+        if(!same(id,save?.id))return;
+        const f=ev.output?.images?.[0];if(!f)return;
+        active=false;
+        message(phase==="refine"?"精修已保存":"原片已保存","ComfyUI/output/"+[f.subfolder,f.filename].filter(Boolean).join("/").replaceAll("\\","/"));
+    });
+    for(const type of ["execution_error","execution_interrupted"])listen(type,ev=>{
+        if(active&&(!lastID||lastID===ev.prompt_id)){active=false;message(type==="execution_error"?"运行失败":"已停止","请查看 ComfyUI 任务信息。");}
+    });
+    const timer=setInterval(()=>{if(host.isConnected)draw();},280);
+    const previous=n.onRemoved;
+    n.onRemoved=function(...args){
+        clearInterval(timer);for(const [k,f]of listeners)api.removeEventListener(k,f);
+        panels.delete(n);return previous?.apply(this,args);
+    };
+    panels.set(n,{host,draw});
+    requestAnimationFrame(()=>draw(true));
+}

@@ -99,10 +99,21 @@ def fingerprint(folder):
     return hashes
 
 
-def paths(home, without_lora=False):
+def paths(home, without_lora=False, model_overrides=None):
     path = home / "dapao-tela.json"
     require(path.is_file(), f"缺少 {path}，请按节点仓库的 config.example.json 配置本机模型。")
     cfg = read(path)
+    if model_overrides:
+        require(isinstance(model_overrides,dict) and set(model_overrides)<={"checkpoint","text-encoder","lora","lora_strength","turbo-vae"},
+                "本次所选模型类型无效。")
+        for k,v in model_overrides.items():
+            if k=="lora_strength":
+                require(isinstance(v,(int,float)) and 0<=v<=2,"加速 LoRA 强度超出范围。")
+            else:
+                require(isinstance(v,str) and Path(v).is_absolute() and Path(v).is_file() and
+                        (v.endswith(".safetensors") or (k=="checkpoint" and v.endswith(".safetensors.index.json"))),
+                        "所选权重无效，请重新选择本机文件。")
+        cfg.update(model_overrides)
     require(cfg.get("schema") == 1, "本地配置版本不兼容")
     def resolve(value):
         return (home / os.path.expandvars(value)).resolve()
@@ -265,10 +276,29 @@ def lora_switch(previous, desired, without_lora, previously_disabled):
     return stripped == plain or only_policy_changed(stripped, plain)
 
 
-def ensure(home, record, vram_mode="auto", keep_loaded=False, task_rows=None, without_lora=False):
+def model_switch(previous,desired):
+    """Only permit a managed service to swap model arguments after the normal ownership and idle checks."""
+    def strip(cmd):
+        if not isinstance(cmd,list):return None
+        keep=[]
+        i=0
+        while i<len(cmd):
+            if cmd[i] in ("--checkpoint","--text-encoder","--turbo-vae","--lora","--vram-budget","--idle-unload-seconds"):
+                if i+1>=len(cmd):return None
+                i+=2
+            else:keep.append(cmd[i]);i+=1
+        return keep
+    a,b=strip(previous),strip(desired)
+    return bool(a) and a==b
+
+
+def ensure(home, record, vram_mode="auto", keep_loaded=False, task_rows=None, without_lora=False,model_overrides=None):
     require(vram_mode in {"auto", "low", "high"}, "不支持的显存档位。")
     folder = bin_dir(home, record["name"])
-    args, env = paths(home, without_lora=True) if without_lora else paths(home)
+    if model_overrides:
+        args,env=paths(home,without_lora=without_lora,model_overrides=model_overrides)
+    else:
+        args, env = paths(home, without_lora=True) if without_lora else paths(home)
     cmd = command(home, folder, PORT, args)
     idle_seconds = 0 if keep_loaded else 45
     cmd[cmd.index("--idle-unload-seconds") + 1] = str(idle_seconds)
@@ -308,7 +338,8 @@ def ensure(home, record, vram_mode="auto", keep_loaded=False, task_rows=None, wi
             cmd[budget_idx] = previous[budget_idx]
         if previous != cmd:
             require(only_policy_changed(previous, cmd)
-                    or lora_switch(previous, cmd, without_lora, entry.get("without_lora", False)),
+                    or lora_switch(previous, cmd, without_lora, entry.get("without_lora", False))
+                    or ((model_overrides or entry.get("task_models")) and model_switch(previous,cmd)),
                     "已运行的服务与当前配置不一致，请在空闲时停止旧服务再运行。")
             restart = True
         action = "reused"
@@ -327,7 +358,7 @@ def ensure(home, record, vram_mode="auto", keep_loaded=False, task_rows=None, wi
             process.wait(timeout=12)
             require(not listening(PORT), "旧服务端口仍被占用，请稍后重试。")
         proc, data, entry = start(home, cmd, env, PORT)
-        entry.update(vram_mode=vram_mode, without_lora=without_lora,
+        entry.update(vram_mode=vram_mode, without_lora=without_lora, task_models=bool(model_overrides),
                      base_vram_budget=args[args.index("--vram-budget")+1] if budget_idx is not None else None)
         try:
             write(path, entry)
@@ -403,6 +434,7 @@ def main():
     parser.add_argument("--keep-loaded", action="store_true")
     parser.add_argument("--without-lora", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--task-rows", type=int, default=None, help=argparse.SUPPRESS)
+    parser.add_argument("--task-models",default=None,help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.command == "ensure":
         args.home.mkdir(parents=True, exist_ok=True)
@@ -423,6 +455,7 @@ def main():
             hints = {"task_rows": args.task_rows} if args.task_rows is not None else {}
             if args.without_lora:
                 hints["without_lora"] = True
+            if args.task_models:hints["model_overrides"]=json.loads(args.task_models)
             result = ensure(home, current, vram_mode=args.vram_mode, keep_loaded=args.keep_loaded, **hints)
         elif args.command == "stop":
             require(listening(PORT), "TELA 未运行。")

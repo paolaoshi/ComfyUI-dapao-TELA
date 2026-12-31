@@ -18,6 +18,25 @@ def _service_dir():
     return Path(os.environ.get("DAPAO_TELA_MAGI2_HOME", str(default))).resolve()
 
 
+def _acceleration_tip():
+    """Read only the configured filename and strength. Never start or load TELA here."""
+    try:
+        home = _service_dir()
+        cfg = json.loads((home / "dapao-tela.json").read_bytes())
+        if not cfg.get("lora"):
+            return "尚未配置加速 LoRA。请先安装加速模型或关闭此项。"
+        path = home / os.path.expandvars(cfg["lora"])
+        strength = float(cfg.get("lora_strength", 1))
+        if not path.is_file():
+            return f"未找到 {path.name}。请安装加速模型或关闭此项。"
+    except (OSError, AttributeError, ValueError, ImportError, TypeError):
+        return "未读取到加速模型配置。请先检查 TELA 运行环境。"
+    tip = f"{path.name} · 强度 {strength}。"
+    if "dmd2_v3_4-6step" in path.name.lower():
+        tip += "DMD2 V3 建议 4–6 步。"
+    return tip + "只影响主模型生成。切换时会在空闲后重新加载服务。"
+
+
 def _check_upstream():
     from nodes import NODE_CLASS_MAPPINGS
     for node_type, required in (
@@ -47,7 +66,7 @@ def _model_roots():
     return list(dict.fromkeys(str(p.resolve()) for p in roots if p.is_dir()))
 
 
-def _ensure(vram_mode="自动", auto_release=True, task_rows=None, use_lora=True):
+def _ensure(vram_mode="自动", auto_release=True, task_rows=None, use_lora=True,model_overrides=None):
     if not isinstance(use_lora, bool):
         raise ValueError("LoRA 请选择开启或关闭。")
     if vram_mode not in _VRAM_MODES or not isinstance(auto_release, bool):
@@ -57,6 +76,8 @@ def _ensure(vram_mode="自动", auto_release=True, task_rows=None, use_lora=True
     from comfy.cli_args import args
     cmd = [sys.executable, "-s", "-X", "utf8", str(bridge), "--home", str(root),
            "ensure", "--comfy-port", str(args.port), "--vram-mode", _VRAM_MODES[vram_mode]]
+    if model_overrides:
+        cmd.extend(["--task-models",json.dumps(model_overrides,ensure_ascii=False)])
     if not use_lora:
         cmd.append("--without-lora")
     if task_rows is not None:
@@ -107,18 +128,18 @@ class DapaoTelaMagi2AutoStart:
                 "tooltip": "将释放控制接到 TelaFreeVRAM 的 server。开启时出片后释放，关闭时跳过释放。引擎解码前仍会回收采样临时显存。",
             }),
             "use_lora": ("BOOLEAN", {
-                "default": True, "display_name": "配置中的 LoRA", "label_on": "启用", "label_off": "停用",
-                "tooltip": "开启时使用本机已配置的 LoRA。关闭只对本次任务生效，不改文件。DMD2 V3 通常用 4–6 步；关闭后建议在生成节点手动选 16 步。切换时会在空闲后重启本节点管理的 TELA 服务。",
+                "default": True, "display_name": "加速 LoRA", "label_on": "开启", "label_off": "关闭",
+                "tooltip": _acceleration_tip(),
             }),
-            "phase": (STAGES, {"default":STAGES[0],"display_name":"运行方式",
-                "tooltip":"原流程是单段生成。分段续拍按 #21 组成原生视频，接前一段末帧，每段运行后释放。不经过 Refiner。"}),
-            "draft_preset": (PRESETS, {"default":PRESETS[0],"display_name":"底片尺寸预设",
+            "phase": (STAGES, {"default":STAGES[0],"display_name":"视频任务",
+                "tooltip":"一次生成完整视频，选「不分段」和「直接出片」。只有选「分段生成」才设置每段时长。"}),
+            "draft_preset": (PRESETS, {"default":PRESETS[0],"display_name":"精修目标",
                 "tooltip":"只在生成底片时生效。横版用 896×512，竖版用 512×896。两阶段以 12.5 fps 采样、25 fps 精修，进程用后释放。720P 精修易拖影，已停用。"}),
-            "segment_seconds": ("INT",{"display_name":"每段秒数 · 仅续拍","default":5,"min":2,"max":10,"step":1,
+            "segment_seconds": ("INT",{"display_name":"每段时长（秒）","default":5,"min":2,"max":10,"step":1,
                 "tooltip":"#21 设总秒数和实际尺寸。每段目标 5 秒时，15 秒自动分成三段。分镜优先会微调边界。失败后保持参数与固定种子重试。"}),
-            "seam_frames": ("INT",{"display_name":"接缝两侧帧数 · 0 关","default":4,"min":0,"max":12,"step":1,
-                "tooltip":"每处提前保留前后余帧，按画面变化选择切点。0 只去重。只修接缝时只能用已保留的帧。"}),
-            "prefer_shots": ("BOOLEAN",{"display_name":"续拍分段","default":True,
+            "seam_frames": ("INT",{"display_name":"接缝两侧帧数","default":4,"min":0,"max":12,"step":1,
+                "tooltip":"每处提前保留前后余帧，按画面变化选择切点。0 只去重。调整接缝时只能用已保留的帧。"}),
+            "prefer_shots": ("BOOLEAN",{"display_name":"按分镜切分","default":True,
                 "label_on":"分镜优先","label_off":"固定时长",
                 "tooltip":"有参考图和连续编号分镜时，尽量在分镜之间切段。新镜头从参考图独立生成，避免用上一镜的近脸反复编码。一镜到底、无图或无分镜时保持首帧续拍。"}),
         }}

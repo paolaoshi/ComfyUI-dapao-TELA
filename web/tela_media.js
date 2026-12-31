@@ -1,8 +1,10 @@
+import {mountStudio} from "./tela_run.js";
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 
 // This module touches only the media controls of DapaoTelaMagi2Media.
-const NODE = "DapaoTelaMagi2Media";
+const NODE = "DapaoTelaMagi2Media", STUDIO="DapaoTelaMagi2Studio";
+const supports=n=>n.comfyClass===NODE||n.comfyClass===STUDIO;
 const PANEL_HEIGHT = 622;
 const MODE = ["文生视频","首帧图生","多模态参考","首帧＋多模态"];
 const TRACK = ["生成声音","锁定整轨","前段原声＋续声"];
@@ -42,7 +44,7 @@ function button(text, fn, cls="", title=""){
     b.onclick=ev=>{ev.preventDefault();ev.stopPropagation();fn(ev);};
     return b;
 }
-const css=":host{display:block;box-sizing:border-box;height:100%;min-width:0;color:#d4e2eb;color-scheme:dark;font:13px/1.45 \"Microsoft YaHei UI\",\"Microsoft YaHei\",sans-serif;--blue:#20bce5;--edge:#344752;--soft:#94aab9;--bg:#111b25;--focus:#15374a;overscroll-behavior:contain}\n*{box-sizing:border-box;scrollbar-color:#475868 transparent;scrollbar-width:thin}\nmain{height:100%;min-height:0;display:flex;gap:8px;flex-direction:column;padding:5px 1px 1px}\nbutton,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button{background:transparent;border:0;padding:4px 8px;border-radius:5px;white-space:nowrap}\nbutton:hover,button:focus-visible{color:#fff;background:#2d4558}button:disabled{opacity:.48;cursor:default}\ninput,select{min-width:0;border-radius:5px;border:1px solid #42505c;background:#121d26;padding:4px 6px}\nbutton:focus-visible,select:focus-visible,input:focus-visible,.editor:focus,.drop:focus-visible{outline:1px solid var(--blue);outline-offset:-1px}\n[hidden]{display:none!important}\n.top,.footer,.row,.caption{display:flex;align-items:center;gap:7px}\n.top,.footer,.caption{justify-content:space-between}\n.top{color:var(--blue);font-size:13px;min-height:24px}\n.top b{font-weight:600;display:inline-flex;align-items:center;gap:7px}\n.top b:before{content:\"\";width:6px;height:6px;background:var(--blue);border-radius:50%}\nsmall,.footer,.caption{color:var(--soft);font-size:12px}\nnav{display:flex;border:1px solid #384e5f;border-radius:8px;background:#142030;overflow:hidden;min-height:34px}\nnav button{flex:1;border-radius:0;font-size:14px;font-weight:600;transition:background .13s}\nnav button.on,.primary{background:#13abd5;color:#062230;font-weight:650}\nnav button.on:hover,.primary:hover{background:#36c4e9;color:#03202b}\n.depot{display:grid;gap:7px;padding:7px;background:var(--bg);border-radius:8px;border:1px solid var(--edge)}\n.duo{display:grid;grid-template-columns:1fr 1fr;gap:7px}\n.drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;border:1px dashed #3b5567;border-radius:6px;background:#101a24;color:#dceaf6;outline:0;cursor:pointer;position:relative;min-height:118px}\n.drop:hover,.drop.over,.depot.over{border-color:var(--blue);background:var(--focus)}\n.drop b{font-weight:580}.drop .icon{display:flex;align-items:center;color:var(--blue)}\n.drop svg{width:21px;height:21px}\n.drop small{font-size:12px;color:#92aabc}\n.drop.wide{align-items:flex-start;padding:14px 19px;min-height:108px}\n.drop.wide .row{font-weight:600}\n.drop.mini{min-height:99px}.drop.mini svg{width:17px}\n.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(106px,1fr));gap:7px;max-height:231px;overflow:auto}\n.card{position:relative;min-width:0;border:1px solid #405161;background:#0c141c;border-radius:6px;overflow:hidden;display:flex;flex-direction:column}\n.card:hover,.card:focus-within{border-color:#59bcda}\n.card.disabled{border-style:dashed;opacity:.57}\n.card .media{padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;width:100%;height:82px;overflow:hidden;color:#c7dfef}\n.duo .card .media{height:109px}\n.media img,.media video{width:100%;height:100%;object-fit:contain;pointer-events:none}\n.media audio{display:none}\n.media .wave{font-size:24px;letter-spacing:3px;line-height:1.3;color:var(--blue)}\n.media .badge,.media .duration{position:absolute;font-size:11px;padding:2px 5px;background:#08131fd9;color:#cceefb;border-radius:4px;line-height:1.3}\n.media .badge{top:4px;left:4px}.media .duration{right:4px;bottom:4px}\n.media .badge.cyan{color:#55d8fc}\n.tools{display:none;position:absolute;z-index:2;right:3px;top:3px;gap:2px;max-width:100%;background:#0a1727ee;border-radius:5px}\n.card:hover .tools,.card:focus-within .tools{display:flex}\n.tools button{padding:2px 5px;font-size:15px;min-width:22px}\n.name{width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;background:#192937;padding:4px 6px;font-size:11px;color:#c1d3de;border-radius:0;min-height:25px}\n.name:hover{background:#2e4758}\n.audioRow{display:flex;justify-content:space-between;align-items:center;gap:4px;height:27px}\n.audioRow span{color:#9bbacf;font-size:12px}\n.audioRow select{max-width:65%;padding:2px 4px;font-size:12px;background:#182935}\n.copy{display:flex;flex-direction:column;min-height:114px;flex:1;border-radius:7px;background:#1b2936;border:1px solid #314454;overflow:hidden}\n.copy:focus-within{border-color:#278cb0}\n.caption{padding:7px 11px 3px;color:#93b3c7}\n.caption strong{color:#cfdeeb;font-size:13px}\n.editor{font:14px/1.74 \"Microsoft YaHei UI\",\"Microsoft YaHei\",sans-serif;min-height:62px;flex:1;overflow:auto;padding:8px 12px 12px;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text;user-select:text;-webkit-user-select:text;color:#ebf0f4;caret-color:#53d8ff}\n.editor:empty:before{content:attr(data-hint);color:#7892a5;pointer-events:none;white-space:pre-line}\n.editor:focus{outline:none}\n.chip{display:inline-flex;vertical-align:middle;align-items:center;gap:4px;font-size:12px;line-height:20px;padding:1px 5px;border-radius:5px;border:1px solid #357497;background:#16425d;color:#95e4ff;cursor:pointer}\n.chip img,.chip video{height:20px;width:26px;object-fit:cover;border-radius:3px}\n.missing,.warn{color:#ffbf88}\n.footer{min-height:28px;gap:5px}.footer span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.link{color:#9cd8ed}\ndialog{z-index:10000;border:1px solid #435968;border-radius:13px;background:#13202d;color:#e0eaf0;width:min(690px,90vw);max-height:90vh;padding:18px;overflow:auto;box-shadow:0 14px 70px #000a}\ndialog::backdrop{background:#05090ebd}\ndialog h3{margin:0;font-size:16px}dialog .head{margin-bottom:14px;justify-content:space-between}dialog .head strong{max-width:90%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}\ndialog .buttons{justify-content:flex-end;flex-wrap:wrap;margin-top:14px}dialog .buttons button{padding:7px 14px}\ndialog .box{border:1px solid #324956;border-radius:8px;background:#0e1822;padding:10px;margin-top:12px}\ndialog .choice{display:grid;grid-template-columns:112px minmax(0,1fr);row-gap:9px;align-items:center;margin:10px 0}\ndialog .choice span{color:#a7bfd0}\ndialog .preview{background:#080e14;display:block;max-width:100%;max-height:39vh;margin:0 auto;border-radius:6px}\ndialog audio{width:100%}\ndialog .strip{margin:14px 0 5px;display:block;width:100%;height:115px;background:#0c151e;border-radius:6px;touch-action:none;cursor:crosshair;outline:none}\ndialog .marks{display:flex;justify-content:space-between;color:#8fa7bd;font-size:12px}\ndialog .times{margin:10px 0;display:flex;flex-wrap:wrap;align-items:center;gap:8px}\ndialog .times input{width:100px;font-variant-numeric:tabular-nums}dialog button.btn{border:1px solid #375266;background:#203546}dialog button.btn:hover{background:#30516a}\ndialog .danger:hover{background:#712d39}\ndialog .msg{min-height:18px}\n@media (pointer:coarse){.tools{display:flex}}\n.miniWave{width:91%;height:40px;pointer-events:none}\n";
+const css=":host{display:block;box-sizing:border-box;height:100%;min-width:0;color:#d4e2eb;color-scheme:dark;font:13px/1.45 \"Microsoft YaHei UI\",\"Microsoft YaHei\",sans-serif;--blue:#20bce5;--edge:#344752;--soft:#94aab9;--bg:#111b25;--focus:#15374a;overscroll-behavior:contain}\n*{box-sizing:border-box;scrollbar-color:#475868 transparent;scrollbar-width:thin}\nmain{height:100%;min-height:0;display:flex;gap:8px;flex-direction:column;padding:5px 1px 1px}\nbutton,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button{background:transparent;border:0;padding:4px 8px;border-radius:5px;white-space:nowrap}\nbutton:hover,button:focus-visible{color:#fff;background:#2d4558}button:disabled{opacity:.48;cursor:default}\ninput,select{min-width:0;border-radius:5px;border:1px solid #42505c;background:#121d26;padding:4px 6px}\nbutton:focus-visible,select:focus-visible,input:focus-visible,.editor:focus,.drop:focus-visible{outline:1px solid var(--blue);outline-offset:-1px}\n[hidden]{display:none!important}\n.top,.footer,.row,.caption{display:flex;align-items:center;gap:7px}\n.top,.footer,.caption{justify-content:space-between}\n.top{color:var(--blue);font-size:13px;min-height:24px}\n.top b{font-weight:600;display:inline-flex;align-items:center;gap:7px}\n.top b:before{content:\"\";width:6px;height:6px;background:var(--blue);border-radius:50%}\nsmall,.footer,.caption{color:var(--soft);font-size:12px}\nnav{display:flex;border:1px solid #384e5f;border-radius:8px;background:#142030;overflow:hidden;min-height:34px}\nnav button{flex:1;border-radius:0;font-size:14px;font-weight:600;transition:background .13s}\nnav button.on,.primary{background:#13abd5;color:#062230;font-weight:650}\nnav button.on:hover,.primary:hover{background:#36c4e9;color:#03202b}\n.depot{display:grid;gap:7px;padding:7px;background:var(--bg);border-radius:8px;border:1px solid var(--edge)}\n.duo{display:grid;grid-template-columns:1fr 1fr;gap:7px}\n.drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;border:1px dashed #3b5567;border-radius:6px;background:#101a24;color:#dceaf6;outline:0;cursor:pointer;position:relative;min-height:118px}\n.drop:hover,.drop.over,.depot.over{border-color:var(--blue);background:var(--focus)}\n.drop b{font-weight:580}.drop .icon{display:flex;align-items:center;color:var(--blue)}\n.drop svg{width:21px;height:21px}\n.drop small{font-size:12px;color:#92aabc}\n.drop.wide{align-items:flex-start;padding:14px 19px;min-height:108px}\n.drop.wide .row{font-weight:600}\n.drop.mini{min-height:99px}.drop.mini svg{width:17px}\n.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(106px,1fr));gap:7px;max-height:231px;overflow:auto}\n.card{position:relative;min-width:0;border:1px solid #405161;background:#0c141c;border-radius:6px;overflow:hidden;display:flex;flex-direction:column}\n.card:hover,.card:focus-within{border-color:#59bcda}\n.card.disabled{border-style:dashed;opacity:.57}\n.card .media{padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;width:100%;height:82px;overflow:hidden;color:#c7dfef}\n.duo .card .media{height:109px}\n.media img,.media video{width:100%;height:100%;object-fit:cover;object-position:center;pointer-events:none}.card:hover .media img,.card:hover .media video,.media:focus-visible img,.media:focus-visible video{object-fit:contain}.card:hover .media{background:#0a121a}.depot.over{outline:2px solid #45d8ec;outline-offset:-3px}\n.media audio{display:none}\n.media .wave{font-size:24px;letter-spacing:3px;line-height:1.3;color:var(--blue)}\n.media .badge,.media .duration{position:absolute;font-size:11px;padding:2px 5px;background:#08131fd9;color:#cceefb;border-radius:4px;line-height:1.3}\n.media .badge{top:4px;left:4px}.media .duration{right:4px;bottom:4px}\n.media .badge.cyan{color:#55d8fc}\n.tools{display:none;position:absolute;z-index:2;right:3px;top:3px;gap:2px;max-width:100%;background:#0a1727ee;border-radius:5px}\n.card:hover .tools,.card:focus-within .tools{display:flex}\n.tools button{padding:2px 5px;font-size:15px;min-width:22px}\n.name{width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;background:#192937;padding:4px 6px;font-size:11px;color:#c1d3de;border-radius:0;min-height:25px}\n.name:hover{background:#2e4758}\n.audioRow{display:flex;justify-content:space-between;align-items:center;gap:4px;height:27px}\n.audioRow span{color:#9bbacf;font-size:12px}\n.audioRow select{max-width:65%;padding:2px 4px;font-size:12px;background:#182935}\n.copy{display:flex;flex-direction:column;min-height:114px;flex:1;border-radius:7px;background:#1b2936;border:1px solid #314454;overflow:hidden}\n.copy:focus-within{border-color:#278cb0}\n.caption{padding:7px 11px 3px;color:#93b3c7}\n.caption strong{color:#cfdeeb;font-size:13px}\n.editor{font:14px/1.74 \"Microsoft YaHei UI\",\"Microsoft YaHei\",sans-serif;min-height:62px;flex:1;overflow:auto;padding:8px 12px 12px;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text;user-select:text;-webkit-user-select:text;color:#ebf0f4;caret-color:#53d8ff}\n.editor:empty:before{content:attr(data-hint);color:#7892a5;pointer-events:none;white-space:pre-line}\n.editor:focus{outline:none}\n.chip{display:inline-flex;vertical-align:middle;align-items:center;gap:4px;font-size:12px;line-height:20px;padding:1px 5px;border-radius:5px;border:1px solid #357497;background:#16425d;color:#95e4ff;cursor:pointer}\n.chip img,.chip video{height:20px;width:26px;object-fit:cover;border-radius:3px}\n.missing,.warn{color:#ffbf88}\n.footer{min-height:28px;gap:5px}.footer span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.link{color:#9cd8ed}\ndialog{z-index:10000;border:1px solid #435968;border-radius:13px;background:#13202d;color:#e0eaf0;width:min(690px,90vw);max-height:90vh;padding:18px;overflow:auto;box-shadow:0 14px 70px #000a}\ndialog::backdrop{background:#05090ebd}\ndialog h3{margin:0;font-size:16px}dialog .head{margin-bottom:14px;justify-content:space-between}dialog .head strong{max-width:90%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}\ndialog .buttons{justify-content:flex-end;flex-wrap:wrap;margin-top:14px}dialog .buttons button{padding:7px 14px}\ndialog .box{border:1px solid #324956;border-radius:8px;background:#0e1822;padding:10px;margin-top:12px}\ndialog .choice{display:grid;grid-template-columns:112px minmax(0,1fr);row-gap:9px;align-items:center;margin:10px 0}\ndialog .choice span{color:#a7bfd0}\ndialog .preview{background:#080e14;display:block;max-width:100%;max-height:39vh;margin:0 auto;border-radius:6px}\ndialog audio{width:100%}\ndialog .strip{margin:14px 0 5px;display:block;width:100%;height:115px;background:#0c151e;border-radius:6px;touch-action:none;cursor:crosshair;outline:none}\ndialog .marks{display:flex;justify-content:space-between;color:#8fa7bd;font-size:12px}\ndialog .times{margin:10px 0;display:flex;flex-wrap:wrap;align-items:center;gap:8px}\ndialog .times input{width:100px;font-variant-numeric:tabular-nums}dialog button.btn{border:1px solid #375266;background:#203546}dialog button.btn:hover{background:#30516a}\ndialog .danger:hover{background:#712d39}\ndialog .msg{min-height:18px}\n@media (pointer:coarse){.tools{display:flex}}\n.miniWave{width:91%;height:40px;pointer-events:none}\n";
 
 const AUTO="智能识别";
 const icons={
@@ -65,11 +67,12 @@ function selectList(opts,value,fn,label){
 }
 function mount(node){
  if(panels.has(node)||!node.addDOMWidget||!['mode','track','assets','prompt'].every(k=>widgets(node,k)))return;
- for(const k of ['mode','track','assets','prompt','text_encoder','vae','audio_decoder']){
+ for(const k of ['mode','track','assets','prompt',...(node.comfyClass===STUDIO?[]:['text_encoder','vae','audio_decoder'])]){
   const w=widgets(node,k);if(!w)continue;
   w.type='hidden';w.computeSize=()=>[0,-4];
   if(w.inputEl)w.inputEl.style.display='none';
  }
+ if(node.comfyClass===STUDIO)mountStudio(node,()=>panels.get(node)?.());
  const host=elem('div','dapao-tela-media'),root=host.attachShadow({mode:'open'});
  root.append(elem('style','',css));
  const widget=node.addDOMWidget('tela_media_panel','dapaoTelaMedia',host,{serialize:false,hideOnZoom:false,
@@ -79,6 +82,9 @@ function mount(node){
  const area=elem('main'),top=elem('div','top'),tabs=elem('nav'),depot=elem('section','depot'),
  copy=elem('section','copy'),caption=elem('div','caption'),editor=elem('div','editor'),footer=elem('footer','footer'),
  status=elem('span'),count=elem('span');
+ // The Goohai drag/drop extension recognizes this marker as node-owned.
+ // Otherwise its window capture handler treats a single PNG as an imported workflow.
+ host.dataset.ghh3DropSlot="dapao-tela";
  root.append(area);area.append(top,tabs,depot,copy,footer);
  caption.append(elem('strong','','提示词'),count);copy.append(caption,editor);
  editor.contentEditable="true";editor.spellcheck=false;editor.tabIndex=0;editor.setAttribute('role','textbox');
@@ -141,7 +147,7 @@ function mount(node){
    const note=replay?"只读取历史任务，不读取当前素材。":
     (seq?"按每段目标时长和余帧估算，实际分镜长度和文字会变。":"")+
     (ext?"外接参考未计入。":"")+(missing?"时长未读到的素材暂按 30 秒估算。":"")+
-    (goal>=max?"仅目标已超限，请缩短每段或降低输出尺寸。":left<0?"有超限风险。可缩短参考选段、减少图片，或改为分段续拍。":"文字与媒体按保守值预留，以实际编码为准。");
+    (goal>=max?"仅目标已超限，请缩短时长或降低输出尺寸。":left<0?"有超限风险。可缩短参考选段或减少图片。":"文字与媒体按保守值预留，以实际编码为准。");
    return {label:replay?"复用历史":(seq?"单段约 ":"预计 ")+Math.ceil(total*100/max)+"%",warn:!replay&&left<0,
      details:replay?[]:[["单次上限",max],["目标画面和声音",goal],["参考图片估算",images*4200],["参考视频估算",cost(1792)+" → "+cost(cap)],["参考音频估算",audio],["图文编码预留",text],[left<0?"预计超出":"预计剩余",Math.abs(left)]],note,replay};
  }
@@ -172,7 +178,7 @@ function mount(node){
   const f=draft?12.5:Number(val('fps')),requested=Math.ceil(f*Number(val('seconds'))-1e-6),baseLen=1+Number(f===25);
   const frames=draft?Math.min(373,1+4*Math.round((Number(val("seconds"))*12.5-1)/4)):baseLen+4*Math.ceil((requested-baseLen)/4);
   const seq=start[0]?.startsWith("分段续拍");
-  const meta=elem('span','',movie?"1080P 二阶 · 复用 720P 分段":rejoin?"只修接缝 · 不读当前素材":seq?wh+" · "+f+" fps · "+Math.ceil(Number(val("seconds"))/Number(start[2]||5))+"段 / "+val("seconds")+"秒":refine?'只精修 · 不读新素材':wh+' · '+f+' fps · '+seconds(frames/f)+'s');
+  const meta=elem('span','',node.comfyClass===STUDIO?wh+" · "+f+" fps · "+frames+" 帧 · "+seconds(frames/f)+" 秒":movie?"1080P 二阶 · 复用 720P 分段":rejoin?"只修接缝 · 不读当前素材":seq?wh+" · "+f+" fps · "+Math.ceil(Number(val("seconds"))/Number(start[2]||5))+"段 / "+val("seconds")+"秒":refine?'只精修 · 不读新素材':wh+' · '+f+' fps · '+seconds(frames/f)+'s');
   meta.title='预计原生输出 '+frames+' 帧';
   top.replaceChildren(title,meta);
   let info=guide?val('track'):p.items.some(m=>m.kind==='audio'||m.kind==='video'&&m.sound&&m.sound!=='mute')?'参考声音':'生成声音';
@@ -192,8 +198,10 @@ function mount(node){
   status.textContent=msg;status.title=msg;status.className=warning||bad?'warn':'';
  }
  function stageValues(){
+  if(node.comfyClass===STUDIO)return [Number(val("fps"))===12.5?"①":"",null];
   const i=node.inputs?.findIndex(p=>p.name==="server")??-1;
   let n=null;try{if(i>=0&&node.graph)n=node.getInputNode?.(i);}catch{return [];}
+  if(n?.comfyClass==="DapaoTelaMagi2Generate")return [Number(val("fps"))===12.5?"①":"",null];
   return [widgets(n,"phase")?.value,widgets(n,"draft_preset")?.value,widgets(n,"segment_seconds")?.value,widgets(n,"seam_frames")?.value,widgets(n,"prefer_shots")?.value];
  }
  function signature(){return JSON.stringify(stageValues())+JSON.stringify(['mode','track','assets','width','height','seconds','fps','text_encoder','vae','audio_decoder'].map(val).concat(node.inputs?.map(i=>i.link)));}
@@ -307,29 +315,61 @@ function mount(node){
   input.accept=kind?ACCEPT[kind]+(action==='guide'?',video/*':''):Object.values(ACCEPT).join(',');
   input.onchange=()=>upload([...input.files],action,kind,index);input.click();
  }
- function drag(target,action='add',kind,index){
-  for(const name of ['dragenter','dragover','dragleave','drop'])target.addEventListener(name,e=>{
-   if(!Array.from(e.dataTransfer?.types||[]).includes('Files'))return;
-   e.preventDefault();e.stopPropagation();target.classList.toggle('over',name==='dragenter'||name==='dragover');
-   if(name==='drop')upload([...e.dataTransfer.files],action,kind,index);
-  });
+ // Intercept files before ComfyUI handles them as canvas files. A composed
+ // event is retargeted at the shadow host, so inspect its real hit path.
+ const bindings=new WeakMap();
+ function drag(target,action="add",kind=null,index){
+  bindings.set(target,{action,kind,index});
  }
  drag(depot);drag(editor);
- function paste(e){
-  const files=[...e.clipboardData?.files||[]];if(!files.length)return;
-  e.stopPropagation();e.preventDefault();
-  const to=e.composedPath().find(v=>v?.dataset?.upload);
-  upload(files,to?.dataset.upload||'add',to?.dataset.kind||null);
+ function receive(dt){
+  let files=Array.from(dt?.files||[]);
+  if(!files.length)files=Array.from(dt?.items||[]).filter(i=>i.kind==="file").map(i=>i.getAsFile()).filter(Boolean);
+  return files.map(f=>{
+   if(cat(f))return f;
+   const ext={"image/png":"png","image/jpeg":"jpg","image/webp":"webp","video/mp4":"mp4","video/webm":"webm","audio/wav":"wav","audio/mpeg":"mp3"}[f.type];
+   return ext?new File([f],"clipboard-"+Date.now()+"."+ext,{type:f.type}):f;
+  });
  }
- host.addEventListener('paste',paste,true);
- const pasteHover=e=>{
-   if(!host.isConnected||!host.matches(':hover')||dialog||!e.clipboardData?.files.length)return;
-   if(!e.composedPath().includes(host)&&/TEXTAREA|INPUT/.test(e.target?.nodeName))return;
-   const hovered=root.querySelector('[data-upload]:hover');
-   e.preventDefault();e.stopImmediatePropagation();
-   upload([...e.clipboardData.files],hovered?.dataset.upload||'add',hovered?.dataset.kind||null);
- };
- document.addEventListener('paste',pasteHover,true);
+ function areaAt(e){
+  if(!host.isConnected||disposed||dialog||node.flags?.collapsed)return null;
+  const path=e.composedPath?.()||[];
+  if(path.includes(host))return path.find(v=>bindings.has(v))||depot;
+  const r=host.getBoundingClientRect();
+  if(!r.width||e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)return null;
+  return root.elementsFromPoint?.(e.clientX,e.clientY).find(v=>bindings.has(v))||depot;
+ }
+ function attach(files,target){
+  if(pending)return signal("素材正在上传，请稍后再试",true);
+  if(!files.length)return signal("没有读到文件，请从文件夹拖入或点击选择",true);
+  let {action,kind,index}=bindings.get(target)||{action:"add"};
+  if(files.length>1||action==="replace"&&kind!==cat(files[0])){action="add";kind=null;index=undefined;}
+  upload(files,action,kind,index).catch(err=>signal(err.message||"上传失败",true));
+ }
+ function captureDrop(e){
+  const dt=e.dataTransfer;
+  if(!dt||!(dt.files?.length||Array.from(dt.types||[]).includes("Files")||Array.from(dt.items||[]).some(it=>it.kind==="file")))return;
+  const target=areaAt(e);
+  if(!target){depot.classList.remove("over");return;}
+  e.preventDefault();e.stopImmediatePropagation();
+  if(e.type!=="drop"){depot.classList.add("over");dt.dropEffect="copy";return;}
+  depot.classList.remove("over");
+  attach(receive(dt),target);
+ }
+ function clearDrop(e){if(!e.relatedTarget||!areaAt(e))depot.classList.remove("over");}
+ function capturePaste(e){
+  if(disposed||dialog||!host.isConnected||node.flags?.collapsed)return;
+  const path=e.composedPath?.()||[];
+  if(!path.includes(host)&&!host.matches(":hover"))return;
+  if(!path.includes(host)&&path.some(v=>v?.isContentEditable||["TEXTAREA","INPUT"].includes(v?.tagName)))return;
+  const files=receive(e.clipboardData);
+  if(!files.length)return;
+  const hovered=root.querySelector(".card:hover,.drop:hover");
+  e.preventDefault();e.stopImmediatePropagation();
+  attach(files,hovered?.classList.contains("drop")?hovered:depot);
+ }
+ const listeners={dragenter:captureDrop,dragover:captureDrop,drop:captureDrop,dragleave:clearDrop,dragend:clearDrop,paste:capturePaste};
+ for(const [name,handler]of Object.entries(listeners))window.addEventListener(name,handler,true);
  async function upload(files,action='add',kind=null,index){
   if(!files.length||pending)return;
   if(files.length>1&&['first','sound'].includes(action)){action='add';kind=null;}
@@ -649,14 +689,28 @@ function mount(node){
   const mode=selectList(modes,val('mode'),()=>{},'手动指定模式');
   form.append(elem('span','','生成模式'),mode);
   const models={};
-  for(const [key,label] of [['text_encoder','参考编码器'],['vae','图像 VAE'],['audio_decoder','音频 VAE']]){
+  if(node.comfyClass!==STUDIO)for(const [key,label] of [['text_encoder','参考编码器'],['vae','图像 VAE'],['audio_decoder','音频 VAE']]){
    const input=elem('input');input.value=val(key);input.disabled=linked(key);models[key]=input;form.append(elem('span','',label),input);
+  }
+  const extra=[];
+  if(node.comfyClass===STUDIO){
+   for(const [key,label] of [["sampler","采样器"],["shift","时间偏移"],["knots","采样节点"],["spark_warmup","Spark 预热"],["step_cache","采样缓存"],["ref_tokens","参考编码"],["ref_cache","参考缓存"],["latent_upscaler","潜空间放大模型"],["controlnet","ControlNet"],["extra_options","其他 TELA 参数"]]){
+    const widget=widgets(node,key);
+    if(!widget||Number(val("fps"))===12.5&&!["sampler","shift"].includes(key))continue;
+    let choices=widget.options?.values;
+    if(key==="sampler"&&Number(val("fps"))===12.5)choices=["","euler"];
+    const input=Array.isArray(choices)?selectList(choices.map(x=>[x,x||"默认"]),val(key),()=>{},label):elem('input');
+    if(!Array.isArray(choices))input.value=val(key);
+    if(key==="spark_warmup"){input.type="number";input.min="-1";input.max="1";input.step="0.05";}
+    input.disabled=linked(key);extra.push([key,input]);form.append(elem("span","",label),input);
+   }
   }
   const r=elem('div','row buttons');
   r.append(button('取消',()=>w.close()),button('保存',()=>{
-   w.close();mutate(()=>{set('mode',mode.value);for(const [k,v] of Object.entries(models))if(!v.disabled)set(k,v.value.trim()||'auto');});
+   if(extra.some(([,v])=>!v.checkValidity()))return;
+   w.close();mutate(()=>{for(const [key,input]of extra)if(!input.disabled)set(key,key==="spark_warmup"?Number(input.value):input.value);set('mode',mode.value);for(const [k,v] of Object.entries(models))if(!v.disabled)set(k,v.value.trim()||'auto');});
   },'primary'));
-  w.append(form,elem('small','','默认按已启用的素材识别任务。参考编码器用于读取素材和文字，不会改写提示词。'),r);
+  w.append(form,elem('small','','默认根据素材识别生成方式。留空表示使用默认值。'),r);
  }
  function render(){
   if(disposed||pending)return;
@@ -685,7 +739,7 @@ function mount(node){
    a.items.forEach((m,i)=>shelf.append(make(m,i)));
    if(guide)shelf.append(guide);
    const any=shelf.childElementCount>0;
-   const add=blank(any?'添加':'添加参考素材',any?'拖放或点击':'可混选图片、视频、音频，点击素材插入编号','add',null,any?'mini':'wide');
+   const add=blank(any?'添加':'添加参考素材',any?'拖放或点击':'可拖入或 Ctrl+V 粘贴，支持图片、视频和音频','add',null,any?'mini':'wide');
    if(any){shelf.append(add);children.push(shelf);}
    else children.push(add);
    const count=elem('div','audioRow');
@@ -708,16 +762,16 @@ function mount(node){
  const timer=setInterval(()=>{if(host.isConnected)refresh();},550);
  const removed=node.onRemoved;
  node.onRemoved=function(...args){
-  dialog?.close();disposed=true;clearInterval(timer);panels.delete(node);document.removeEventListener('paste',pasteHover,true);
+  dialog?.close();disposed=true;clearInterval(timer);panels.delete(node);for(const [name,handler]of Object.entries(listeners))window.removeEventListener(name,handler,true);
   return removed?.apply(this,args);
  };
  for(const k of ['mousedown','pointerdown','dblclick','wheel','keydown','keyup','contextmenu','paste','copy','cut'])host.addEventListener(k,e=>e.stopPropagation());
  panels.set(node,refresh);requestAnimationFrame(refresh);
 }
-function refreshNode(n){if(n.comfyClass!==NODE)return;mount(n);panels.get(n)?.();}
+function refreshNode(n){if(!supports(n))return;mount(n);panels.get(n)?.();}
 app.registerExtension({
  name:'dapao.tela.magi2.media',
  nodeCreated:refreshNode,
- loadedGraphNode(n){if(n.comfyClass===NODE)requestAnimationFrame(()=>refreshNode(n));},
- afterConfigureGraph(){for(const n of app.graph?._nodes||[])if(n.comfyClass===NODE)refreshNode(n);}
+ loadedGraphNode(n){if(supports(n))requestAnimationFrame(()=>refreshNode(n));},
+ afterConfigureGraph(){for(const n of app.graph?._nodes||[])if(supports(n))refreshNode(n);}
 });

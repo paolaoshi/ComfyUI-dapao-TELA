@@ -476,8 +476,8 @@ class DapaoTelaMagi2Media:
             "prompt": ("STRING", {"default": "", "multiline": True, "dynamicPrompts":False, "display_name":"提示词"}),
             "width": ("INT", {"default": 768, "min": 128, "max": 2048, "step": 16, "display_name": "宽度"}),
             "height": ("INT", {"default": 432, "min": 128, "max": 2048, "step": 16, "display_name":"高度"}),
-            "seconds": ("FLOAT", {"default": 10.0, "min": 1.0, "max":60.0, "step":0.5, "display_name":"总秒数","tooltip":"单次最长 30 秒。分段续拍最长 60 秒，各段仍受引擎和显存限制。"}),
-            "fps": ([25.0, 12.5], {"default":25.0, "display_name":"帧率"}),
+            "seconds": ("FLOAT", {"default": 10.0, "min": 1.0, "max":60.0, "step":0.5, "display_name":"总秒数","tooltip":"单次最长 30 秒。可生成时长还受尺寸、参考素材和显存限制。"}),
+            "fps": ([25.0, 12.5], {"default":25.0, "display_name":"帧率","tooltip":"原片可以选择 12.5 或 25 帧/秒。12.5 可直接保留采样，25 需在精修时重编码。精修输出 25 帧/秒。"}),
         }, "optional":{
             "advanced": ("TELA_OPTS",),
             "server": ("TELA_SERVER", {"tooltip":"接 #18 的 server。等待本机引擎就绪后再准备参考素材。"}),
@@ -506,6 +506,10 @@ class DapaoTelaMagi2Media:
         import time
         plan=(server or {}).get("dapao_stage")
         sequence=bool(plan and plan["phase"]=="segments")
+        quick=bool(plan and plan["phase"]=="quick")
+        requested_seconds=seconds
+        if quick and fps not in (12.5,25):
+            raise ValueError("请选择 12.5 或 25 帧/秒。")
         if plan:
             from .refinement import FINISH,block_render,draft_spec,base_options
             if plan["phase"]=="movie":
@@ -518,10 +522,11 @@ class DapaoTelaMagi2Media:
                 from .segments import frame_plan,scripts
                 parts=frame_plan(seconds,fps,plan['segment_seconds'],plan.get('seam_frames',0))
                 scripts(prompt,parts,fps)
-            else:
+            elif not quick or fps==12.5:
                 width,height,native=draft_spec(plan["preset"],width,height,seconds)
                 seconds,fps=native/12.5,12.5
-            base_options(advanced or {})
+            if not quick or fps==12.5:
+                base_options(advanced or {})
         if not prompt.strip():
             raise ValueError("请填写提示词。")
         if width%16 or height%16 or not (1<=seconds<=(60 if sequence else 30) and fps in (12.5,25.0)):
@@ -530,7 +535,7 @@ class DapaoTelaMagi2Media:
         if not sequence:seconds=frames/fps
         total=(width//16)*(height//16)*(1+math.ceil((frames-1-int(fps==25))/4))
         if not sequence and total>262143:
-            raise ValueError(f"仅目标画面就需要 {total} 行，已超过本机 TELA 的 262143 行上限。请在 #18 选分段续拍，或缩短时长、降低分辨率或帧率。")
+            raise ValueError(f"仅目标画面就需要 {total} 行，已超过本机 TELA 的 262143 行上限。请缩短时长、降低分辨率或帧率。")
         opts=dict(advanced or {})
         extras=list(opts.get("extra_options",[]))
         for arg in extras:
@@ -541,6 +546,17 @@ class DapaoTelaMagi2Media:
         auto = mode == AUTO
         mode=_resolve_mode(mode,track,assets,first_override,guide_override,extra_refs)
         first,guide,groups=_selected(mode,track,assets,first_override is not None,guide_override is not None,extra_refs)
+        if quick:
+            from .quick import generation_id,lookup
+            settings=dict(mode=mode,track=track,assets=_read_assets(assets),prompt=prompt,width=width,height=height,
+                          seconds=requested_seconds,fps=fps,encoder=text_encoder,vae=vae,audio_decoder=audio_decoder,
+                          advanced=advanced or {})
+            sig=generation_id(_service_dir(),plan,settings,first,guide,groups,
+                              first_override if mode in USE_FIRST else None,guide_override if track!=TRACKS[0] else None)
+            hit=lookup(_service_dir(),sig)
+            plan=dict(plan,signature=sig,source_fps=fps,vae=vae,audio_decoder=audio_decoder)
+            if hit is not None:
+                return block_render(dict(plan,reuse=True),f"种子 {plan['seed']} · 已找到原片，本次跳过视频生成和素材编码。")
         import tempfile
         with tempfile.TemporaryDirectory(prefix="dapao-magi2-clips-") as temp:
             groups,guide,labels=_segments(mode,track,assets,groups,guide,Path(temp))
@@ -599,7 +615,8 @@ class DapaoTelaMagi2Media:
                 if not re.fullmatch('[a-f0-9]{64}',key):
                     raise ValueError("参考编码标识无效。")
                 image=None
-                extras.append('reference-id='+key)
+                if not quick or has_condition:
+                    extras.append('reference-id='+key)
                 from .capacity import actual_rows
                 path=home/"conditions"/(key+".bin")
                 if path.is_file():
@@ -619,7 +636,11 @@ class DapaoTelaMagi2Media:
             from .conditioning import _target_rows
             from .capacity import actual_rows
             rows=actual_rows(home/"conditions"/(key+".bin"),width,height,seconds,fps)
+            if quick and fps==25:
+                job=dict(plan,advanced=opts,width=width,height=height,frames=frames,key=key,rows=rows,prompt=prompt)
+                return block_render(job,msg)
             job=dict(plan,**base_options(opts),width=width,height=height,frames=frames,key=key,
                      has_condition=has_condition,rows=min(rows,262143),prompt=prompt)
+            if quick:return block_render(job,msg)
             return block_render(job,"底片 · "+msg+"\n采样后自动释放。底片与精修工作台显示保存路径。")
         return image,opts,prompt,f'{width}x{height}',frames,msg
