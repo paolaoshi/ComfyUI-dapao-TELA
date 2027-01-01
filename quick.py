@@ -342,6 +342,7 @@ class DapaoTelaMagi2Studio:
         from .choices import resolve
         from comfy_api.latest import InputImpl
         home=magi2._service_dir()
+        magi2._prepare_studio(home)
         config=DapaoTelaMagi2Generate().settings(seed,steps,use_lora,vram_mode,auto_release)[0]
         selections=dict(checkpoint=checkpoint,text_encoder=text_encoder,turbo_vae=turbo_vae,lora=lora)
         config["dapao_stage"]["models"]=resolve(selections,use_lora,lora_strength)

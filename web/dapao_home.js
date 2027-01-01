@@ -38,7 +38,7 @@ function attach(node) {
 app.registerExtension({
     name: "dapao.home." + PACK,
     beforeRegisterNodeDef(Type, def) {
-        if (["DapaoTelaMagi2Refine", "DapaoTelaMagi2Studio", "DapaoTelaMagi2Generate", "DapaoTelaMagi2Video", "DapaoTelaMagi2Refiner", "DapaoTelaMagi2AutoStart", "DapaoTelaMagi2Media", "DapaoTelaMagi2Spark"].includes(def.name) && def.python_module?.split(".").at(-1)?.toLowerCase().replace(/-(main|master)$/, "") === PACK.toLowerCase()) owned.add(Type);
+        if (["DapaoMagi2OriginalStudio", "DapaoMagi2OriginalRefine", "DapaoTelaMagi2Refine", "DapaoTelaMagi2Studio", "DapaoTelaMagi2Generate", "DapaoTelaMagi2Video", "DapaoTelaMagi2Refiner", "DapaoTelaMagi2AutoStart", "DapaoTelaMagi2Media", "DapaoTelaMagi2Spark"].includes(def.name) && def.python_module?.split(".").at(-1)?.toLowerCase().replace(/-(main|master)$/, "") === PACK.toLowerCase()) owned.add(Type);
     },
     nodeCreated(node) {
         if (owned.has(node.constructor)) attach(node);

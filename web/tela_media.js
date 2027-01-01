@@ -4,7 +4,8 @@ import { api } from "../../scripts/api.js";
 
 // This module touches only the media controls of DapaoTelaMagi2Media.
 const NODE = "DapaoTelaMagi2Media", STUDIO="DapaoTelaMagi2Studio";
-const supports=n=>n.comfyClass===NODE||n.comfyClass===STUDIO;
+const ORIGINAL="DapaoMagi2OriginalStudio";
+const supports=n=>n.comfyClass===NODE||n.comfyClass===STUDIO||n.comfyClass===ORIGINAL;
 const PANEL_HEIGHT = 622;
 const MODE = ["文生视频","首帧图生","多模态参考","首帧＋多模态"];
 const TRACK = ["生成声音","锁定整轨","前段原声＋续声"];
@@ -122,13 +123,15 @@ function selectList(opts,value,fn,label){
  el.value=value;el.onchange=()=>fn(el.value);return el;
 }
 function mount(node){
+ const original=node.comfyClass===ORIGINAL;
+ const studio=original||node.comfyClass===STUDIO;
  if(panels.has(node)||!node.addDOMWidget||!['mode','track','assets','prompt'].every(k=>widgets(node,k)))return;
- for(const k of ['mode','track','assets','prompt',...(node.comfyClass===STUDIO?[]:['text_encoder','vae','audio_decoder'])]){
+ for(const k of ['mode','track','assets','prompt',...(studio?[]:['text_encoder','vae','audio_decoder'])]){
   const w=widgets(node,k);if(!w)continue;
   w.type='hidden';w.computeSize=()=>[0,-4];
   if(w.inputEl)w.inputEl.style.display='none';
  }
- if(node.comfyClass===STUDIO)mountStudio(node,()=>panels.get(node)?.());
+ if(studio)mountStudio(node,()=>panels.get(node)?.());
  const host=elem('div','dapao-tela-media'),root=host.attachShadow({mode:'open'});
  root.append(elem('style','',css+firstFrameCSS+cutsCSS));
  const widget=node.addDOMWidget('tela_media_panel','dapaoTelaMedia',host,{serialize:false,hideOnZoom:false,
@@ -236,7 +239,7 @@ function mount(node){
   const f=draft?12.5:Number(val('fps')),requested=Math.ceil(f*Number(val('seconds'))-1e-6),baseLen=1+Number(f===25);
   const frames=cuts?requested:draft?Math.min(373,1+4*Math.round((Number(val("seconds"))*12.5-1)/4)):baseLen+4*Math.ceil((requested-baseLen)/4);
   const seq=start[0]?.startsWith("分段续拍");
-  const meta=elem('span','',node.comfyClass===STUDIO?wh+" · "+f+" fps · "+frames+" 帧 · "+seconds(frames/f)+" 秒":movie?"1080P 二阶 · 复用 720P 分段":rejoin?"只修接缝 · 不读当前素材":seq?wh+" · "+f+" fps · "+Math.ceil(Number(val("seconds"))/Number(start[2]||5))+"段 / "+val("seconds")+"秒":refine?'只精修 · 不读新素材':wh+' · '+f+' fps · '+seconds(frames/f)+'s');
+  const meta=elem('span','',studio?wh+" · "+f+" fps · "+frames+" 帧 · "+seconds(frames/f)+" 秒":movie?"1080P 二阶 · 复用 720P 分段":rejoin?"只修接缝 · 不读当前素材":seq?wh+" · "+f+" fps · "+Math.ceil(Number(val("seconds"))/Number(start[2]||5))+"段 / "+val("seconds")+"秒":refine?'只精修 · 不读新素材':wh+' · '+f+' fps · '+seconds(frames/f)+'s');
   meta.title='预计原生输出 '+frames+' 帧';
   top.replaceChildren(title,meta);
   let info=guide?val('track'):p.items.some(m=>m.kind==='audio'||m.kind==='video'&&m.sound&&m.sound!=='mute')?'参考声音':'生成声音';
@@ -249,8 +252,8 @@ function mount(node){
   if(guide&&!a.guide&&!linked('guide_override'))warning='请添加引导音轨';
   if(!linked('extra_refs'))for(const m of text.matchAll(tagRE))if(+m[1]>n||+m[1]===0)warning=m[0]+' 没有对应的素材';
   for(const type of TYPES)if(p.items.filter(x=>x.kind===type).length>LIMIT[type])warning=NAME[type]+'超过上限 '+LIMIT[type];
-  const c=estimate(a.budget||"keep");
-  meter.hidden=c.replay;meter.textContent="容量 "+c.label;meter.title=c.note+" 点击设置参考视频预处理。";
+  const c=original?{replay:true,label:"",note:""}:estimate(a.budget||"keep");
+  meter.hidden=c.replay;if(original)meter.style.display="none";meter.textContent="容量 "+c.label;meter.title=c.note+" 点击设置参考视频预处理。";
   meter.style.color=c.warn?"#ffb16b":"#78d5e4";
   if(cuts){
    warning=shotTimes(a).warning||warning;
@@ -262,6 +265,7 @@ function mount(node){
   status.textContent=msg;status.title=msg;status.className=warning||bad?'warn':'';
  }
  function stageValues(){
+  if(original)return ["",null];
   if(node.comfyClass===STUDIO)return [Number(val("fps"))===12.5?"①":"",null];
   const i=node.inputs?.findIndex(p=>p.name==="server")??-1;
   let n=null;try{if(i>=0&&node.graph)n=node.getInputNode?.(i);}catch{return [];}
@@ -287,6 +291,7 @@ function mount(node){
     const retagText=text=>text.replace(tagRE,(s,i)=>{
      const prev=before[+i-1];if(!prev)return s;
      const k=after.indexOf(prev);
+     if(k<0&&original&&prev.kind==="image"&&prev.file===a.first)return "首帧图";
      if(k<0){notice='已移除失效的 '+s+' 标签，请核对提示词。';return '';}
      return 'ref_'+(k+1);
     });
@@ -801,10 +806,39 @@ function mount(node){
   const mode=selectList(modes,val('mode'),()=>{},'手动指定模式');
   if(get().page!=='shots')form.append(elem('span','','生成模式'),mode);
   const models={};
-  if(node.comfyClass!==STUDIO)for(const [key,label] of [['text_encoder','参考编码器'],['vae','图像 VAE'],['audio_decoder','音频 VAE']]){
+  if(!studio)for(const [key,label] of [['text_encoder','参考编码器'],['vae','图像 VAE'],['audio_decoder','音频 VAE']]){
    const input=elem('input');input.value=val(key);input.disabled=linked(key);models[key]=input;form.append(elem('span','',label),input);
   }
   const extra=[];
+  if(original){
+   const opts=[
+     ["sampler_name","采样器"],["scheduler","调度器"],["speed_mode","采样速度"],
+     ["attention_backend","关闭 Spark 时的注意力"],["video_shift","视频偏移",.5,15,.5],
+     ["audio_shift","声音偏移",.5,15,.5],["top_k","每次选用专家数",1,8,1],
+     ["skip_layers","LoRA 跳过层"],["tile_size","解码分块（−1 自动）",-1,2048,1],
+     ["save_resume_checkpoint","保存恢复点"],["ram_gb","内存上限 GB（0 自动）",0,512,.5],
+     ["vram_cache_gb","手动显存缓存 GB",0,512,.5],["experts_per_batch","每批专家数",8,256,1],
+     ["token_chunk","分块长度",256,4096,1],["prefetch","预读取"],["fast_grouped_mm","快速矩阵计算"],
+     ["direct_io","直接读取磁盘"],["progressive_experts_dir","分层专家目录"],["progressive_bpw","分层专家精度"]
+   ];
+   form.style.gridTemplateColumns="minmax(185px,auto) minmax(0,1fr)";
+   form.style.maxHeight="min(500px,58vh)";form.style.overflowY="auto";form.style.paddingRight="8px";
+   for(const [key,label,min,max,step] of opts){
+    const widget=widgets(node,key);
+    if(!widget)continue;
+    const cur=val(key), choices=widget.options?.values;
+    const input=typeof cur==="boolean"?selectList([["true","开启"],["false","关闭"]],String(cur),()=>{},label):
+      Array.isArray(choices)?selectList(choices.map(x=>[x,x]),cur,()=>{},label):elem("input");
+    if(input.tagName==="INPUT"){
+     if(typeof cur==="number"){input.type="number";input.min=min;input.max=max;input.step=step;input.required=true;}
+     input.value=cur;
+    }
+    input.setAttribute("aria-label",label);
+    input.disabled=linked(key)||(key==="attention_backend"&&val("spark_enabled"))||
+      (key==="skip_layers"&&!val("use_lora"))||(key==="vram_cache_gb"&&val("vram_mode")!=="Manual");
+    extra.push([key,input]);form.append(elem("span","",label),input);
+   }
+  }
   if(node.comfyClass===STUDIO){
    for(const [key,label] of [["sampler","采样器"],["shift","时间偏移"],["knots","采样节点"],["spark_warmup","Spark 预热"],["step_cache","采样缓存"],["ref_tokens","参考编码"],["ref_cache","参考缓存"],["latent_upscaler","潜空间放大模型"],["controlnet","ControlNet"],["extra_options","其他 TELA 参数"]]){
     const widget=widgets(node,key);
@@ -820,7 +854,7 @@ function mount(node){
   const r=elem('div','row buttons');
   r.append(button('取消',()=>w.close()),button('保存',()=>{
    if(extra.some(([,v])=>!v.checkValidity()))return;
-   w.close();mutate(()=>{for(const [key,input]of extra)if(!input.disabled)set(key,key==="spark_warmup"?Number(input.value):input.value);set('mode',mode.value);for(const [k,v] of Object.entries(models))if(!v.disabled)set(k,v.value.trim()||'auto');});
+   w.close();mutate(()=>{for(const [key,input]of extra)if(!input.disabled)set(key,(original&&typeof val(key)==="boolean")?input.value==="true":(key==="spark_warmup"||original&&typeof val(key)==="number")?Number(input.value):input.value);set('mode',mode.value);for(const [k,v] of Object.entries(models))if(!v.disabled)set(k,v.value.trim()||'auto');});
   },'primary'));
   w.append(form,elem('small','','默认根据素材识别生成方式。留空表示使用默认值。'),r);
  }
@@ -966,16 +1000,20 @@ function mount(node){
    children.push(both);
   }else{
    const multi=elem('div','multi'),refs=elem('div','refSlot'),shelf=elem('div','shelf');
-   multi.append(frameSlot(a,first,p.first),refs);
+   if(original){
+    multi.style.gridTemplateColumns="minmax(0,1fr)";
+    multi.append(refs);
+    if(first)shelf.append(first);
+   }else multi.append(frameSlot(a,first,p.first),refs);
    a.items.forEach((m,i)=>shelf.append(make(m,i)));
    if(guide)shelf.append(guide);
    const any=shelf.childElementCount>0;
-   const add=blank(any?'添加参考':'添加参考素材',any?'拖放或点击':node.comfyClass===STUDIO?'图片、视频、音频放这里。逐图开场请选「多图切镜」':'图片、视频、音频放这里，首帧请放左侧','add',null,any?'mini':'wide');
+   const add=blank(any?'添加参考':'添加参考素材',any?'拖放或点击':original?'拖入图片、视频或音频，按顺序编号。点击素材插入编号。':node.comfyClass===STUDIO?'图片、视频、音频放这里。逐图开场请选「多图切镜」':'图片、视频、音频放这里，首帧请放左侧','add',null,any?'mini':'wide');
    if(any){shelf.append(add);refs.append(shelf);}
    else refs.append(add);
    const count=elem('div','audioRow');
    count.append(elem('span','',TYPES.map((k,i)=>['图片','视频','音频'][i]+' '+p.items.filter(m=>m.kind===k).length+'/'+LIMIT[k]).join('   ·   ')));
-   if(!first&&a.items.some(m=>m.kind==='image'))count.append(elem('span','tip','点图片名可设为首帧'));
+   if(!original&&!first&&a.items.some(m=>m.kind==='image'))count.append(elem('span','tip','点图片名可设为首帧'));
    refs.append(count);
    children.push(multi);
   }

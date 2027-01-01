@@ -68,6 +68,28 @@ def _model_roots():
     return list(dict.fromkeys(str(p.resolve()) for p in roots if p.is_dir()))
 
 
+def _prepare_studio(root):
+    """Run the same installer for CLI drafts and HTTP renders, before encoding."""
+    here = Path(__file__).resolve().parent
+    if not (here / "studio_bundle/r2-rtx").is_dir():
+        manifest = here / "studio_bundle/runtime.sha256.json"
+        if not manifest.is_file() or not any(k.startswith("r2-rtx/") for k in json.loads(manifest.read_bytes())):
+            return
+    from comfy.cli_args import args
+    cmd = [sys.executable, "-s", "-B", "-X", "utf8", str(here / "runtime_manager.py"),
+           "--home", str(root), "prepare", "--comfy-port", str(args.port)]
+    if not (root / "dapao-tela.json").is_file():
+        for directory in _model_roots():
+            cmd.extend(["--models-root", directory])
+    result = subprocess.run(cmd, cwd=here, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
+                            creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0), timeout=2400)
+    if result.returncode or not result.stdout.strip():
+        raise RuntimeError("TELA 多架构环境检查失败。"+result.stdout[-1500:])
+    if not json.loads(result.stdout.strip().splitlines()[-1]).get("prepared"):
+        raise RuntimeError("TELA 环境尚未准备完成。")
+
+
 def _ensure(vram_mode="自动", auto_release=True, task_rows=None, use_lora=True,model_overrides=None):
     if not isinstance(use_lora, bool):
         raise ValueError("LoRA 请选择开启或关闭。")

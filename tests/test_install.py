@@ -25,6 +25,12 @@ class InstallerTests(unittest.TestCase):
         self.addCleanup(d.cleanup)
         self.home = Path(d.name).resolve()
         self.zip = self.home / "test.zip"
+        # Exercise the legacy Git-only fallback independently of installed bundles.
+        self.root = self.home / "git"
+        self.root.mkdir()
+        (self.root / "runtime_release.json").write_bytes((ROOT / "runtime_release.json").read_bytes())
+        local = patch.object(install, "ROOT", self.root)
+        local.start();self.addCleanup(local.stop)
 
     def test_offline_uses_hash_not_name(self):
         f = self.home / "cache.zip"
@@ -99,11 +105,11 @@ class InstallerTests(unittest.TestCase):
             pkg=importlib.util.module_from_spec(spec)
             with patch.dict(sys.modules,{"nodes":fake,"dapao_test_pack":pkg}):
                 spec.loader.exec_module(pkg)
-                self.assertEqual(set(pkg.NODE_CLASS_MAPPINGS), names-present|{"DapaoTelaMagi2Refiner","DapaoTelaMagi2AutoStart","DapaoTelaMagi2Media","DapaoTelaMagi2Spark","DapaoTelaMagi2Generate","DapaoTelaMagi2Video","DapaoTelaMagi2Studio","DapaoTelaMagi2Refine"})
+                self.assertEqual(set(pkg.NODE_CLASS_MAPPINGS), names-present|{"DapaoMagi2OriginalStudio","DapaoMagi2OriginalRefine","DapaoTelaMagi2Refiner","DapaoTelaMagi2AutoStart","DapaoTelaMagi2Media","DapaoTelaMagi2Spark","DapaoTelaMagi2Generate","DapaoTelaMagi2Video","DapaoTelaMagi2Studio","DapaoTelaMagi2Refine"})
                 if "TelaVideoRender" not in present:
                     video=pkg.NODE_CLASS_MAPPINGS["TelaVideoRender"]
                     self.assertEqual(video.INPUT_TYPES()["optional"]["server"][0],"TELA_SERVER")
-                for key in ("DapaoTelaMagi2Refiner","DapaoTelaMagi2AutoStart", "DapaoTelaMagi2Media", "DapaoTelaMagi2Spark"):
+                for key in ("DapaoMagi2OriginalStudio","DapaoMagi2OriginalRefine","DapaoTelaMagi2Refiner","DapaoTelaMagi2AutoStart", "DapaoTelaMagi2Media", "DapaoTelaMagi2Spark"):
                     self.assertIn("@炮老师的小课堂",pkg.NODE_DISPLAY_NAME_MAPPINGS[key])
 
 

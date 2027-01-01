@@ -230,6 +230,25 @@ _R2_FILES = {
 }
 
 
+
+# Release R2 with native SM86, SM89 and SM120 kernels. Pin all binaries together.
+_RTX_FILES = {
+    "tela.exe": "9a151a49f342df20c4f543dca318ab7295fd4cb77be42070e34be3e970263e94",
+    "tela.dll": "37c35ba8785779dcd6edc2010823ec692ee14fefd8e101e0e35ed987fe6773a1",
+    "tela_w4a4.dll": "9bc884edd11177576cbe4ddb5a6bedd45fd5eba9fb2a61eacd666831cdd85636"
+}
+
+
+def is_r2(record, folder=None):
+    """Recognise the original SM120 R2 and the verified three-architecture R2 only."""
+    files = record.get("sha256")
+    if record.get("reference_format") != 2 or record.get("abi") != 5:
+        return False
+    if files != _R2_FILES and not (_RTX_FILES and files == _RTX_FILES):
+        return False
+    return folder is None or fingerprint(folder) == files
+
+
 def task_budget(free_mib, rows):
     """Return only a residency budget. Never change the request to fit the GPU."""
     if type(rows) is not int or not 1 <= rows <= 262143 or free_mib is None:
@@ -306,8 +325,7 @@ def ensure(home, record, vram_mode="auto", keep_loaded=False, task_rows=None, wi
     budget_idx = cmd.index("--vram-budget") + 1 if "--vram-budget" in cmd else None
     plan = None
     if (vram_mode == "auto" and not keep_loaded and budget_idx is not None
-            and cmd[budget_idx].lower() == "2gb" and record.get("reference_format") == 2
-            and record.get("abi") == 5 and record.get("sha256") == _R2_FILES):
+            and cmd[budget_idx].lower() == "2gb" and is_r2(record)):
         plan = task_budget(free_mib, task_rows)
     if plan is not None:
         cmd[budget_idx] = plan
@@ -426,7 +444,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--home", type=Path, default=Path(os.environ.get("DAPAO_TELA_MAGI2_HOME",
                         str(Path(__file__).resolve().parents[3] / "MAGI2_Tela_Lab"))))
-    parser.add_argument("command", choices=["ensure", "check", "activate", "rollback", "stop"])
+    parser.add_argument("command", choices=["prepare", "ensure", "check", "activate", "rollback", "stop"])
     parser.add_argument("version", nargs="?")
     parser.add_argument("--models-root", type=Path, action="append", default=[])
     parser.add_argument("--comfy-port", type=int, default=8188)
@@ -436,13 +454,14 @@ def main():
     parser.add_argument("--task-rows", type=int, default=None, help=argparse.SUPPRESS)
     parser.add_argument("--task-models",default=None,help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if args.command == "ensure":
+    if args.command in ("prepare", "ensure"):
         args.home.mkdir(parents=True, exist_ok=True)
     home = args.home.resolve(strict=True)
     with lock(home):
-        if args.command == "ensure":
+        if args.command in ("prepare", "ensure"):
             from install import bootstrap
-            bootstrap(home, offline=os.environ.get("DAPAO_TELA_OFFLINE") == "1")
+            bootstrap(home, offline=os.environ.get("DAPAO_TELA_OFFLINE") == "1",
+                      comfy_port=args.comfy_port, roots=args.models_root)
             if not (home / "dapao-tela.json").exists():
                 from model_setup import prepare_models
                 deps = read(home / "auto_deps.json")
@@ -451,7 +470,10 @@ def main():
         index = home / "active_runtime.json"
         state = read(index) if index.exists() else {"active": {"name": "runtime"}}
         current = state["active"]
-        if args.command == "ensure":
+        if args.command == "prepare":
+            require(is_r2(current, bin_dir(home, current["name"])), "请安装完整的 R2 多架构节点包。")
+            result = dict(protocol=1, prepared=True, version=current["name"])
+        elif args.command == "ensure":
             hints = {"task_rows": args.task_rows} if args.task_rows is not None else {}
             if args.without_lora:
                 hints["without_lora"] = True

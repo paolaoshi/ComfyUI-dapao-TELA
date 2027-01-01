@@ -21,3 +21,8 @@ aux/
 *.json
 !config.example.json
 !runtime_release.json
+/studio_bundle/r2-rtx/
+/studio_bundle/build_headers/
+/studio_bundle/refiner_backend/
+!studio_bundle/models.json
+!studio_bundle/runtime.sha256.json

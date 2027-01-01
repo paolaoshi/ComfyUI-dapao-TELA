@@ -85,7 +85,7 @@ class ShotTests(unittest.TestCase):
                     width=480,height=848,seconds=15,fps=25,seed=42,steps=6,use_lora=True,vram_mode="自动",
                     auto_release=True,spark_enabled=True,spark_topk=.25,lora_strength=1.,**choices.DEFAULTS)["result"]
             with patch.dict(sys.modules,{"comfy_api.latest":stub,"comfy.model_management":m}),\
-                 patch.object(q.magi2,"_service_dir",return_value=home),patch.object(q.ref,"output_dir",return_value=home),\
+                 patch.object(q.magi2,"_prepare_studio"), patch.object(q.magi2,"_service_dir",return_value=home),patch.object(q.ref,"output_dir",return_value=home),\
                  patch.object(choices,"resolve",return_value={}),patch.object(studio,"_options",return_value=fake),\
                  patch.object(media,"_local_file",side_effect=lambda name,*args:home/name),patch.object(media,"_check_image"),\
                  patch.object(media.DapaoTelaMagi2Media,"route",side_effect=route),patch.object(q,"generate",side_effect=generate),\

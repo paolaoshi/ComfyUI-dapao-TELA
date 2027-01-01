@@ -1,13 +1,32 @@
 # ComfyUI-dapao-TELA
 
-**Windows RTX 50 系 · MAGI-2 本机自动安装版**。在正常使用 NVIDIA 显卡的 ComfyUI 中安装插件，按下表放好模型，运行整张工作流即可。第一次会准备运行库、查找模型、按需转换两份 VAE 并生成本机配置。后续只检查本地文件。默认在运行结束后由作者节点释放显存。
+[下载 Windows 完整节点补丁（约 323 MiB）](https://github.com/paolaoshi/ComfyUI-dapao-TELA/releases/download/v0.3.0/ComfyUI-dapao-TELA-v0.3.0-win64-rtx30-40-50.zip) · [试用版说明与校验值](https://github.com/paolaoshi/ComfyUI-dapao-TELA/releases/tag/v0.3.0)
 
-> **许可与来源**　这是独立社区适配。随插件提供的 [原版 TELA 节点](vendor/ORIGIN.md) 以及独立下载的 [引擎](https://github.com/paolaoshi/ComfyUI-dapao-TELA/releases/tag/v0.2.0) 适用 [Business Source License 1.1 全文](vendor/LICENSE) 与 [第三方声明](vendor/THIRD_PARTY_NOTICES.txt)。请先阅读生产使用条件和限制。模型、CUDA 和媒体工具各自遵循原许可。发布包不含模型，也不代用户接受其他软件的协议。
+**Windows RTX 30 / 40 / 50 系 · MAGI-2 R2 多架构适配版**。请使用带三架构引擎的完整节点包。按下表放好模型，运行整张工作流。第一次会准备运行库、查找模型、按需转换两份 VAE 并生成本机配置。后续只检查本地文件。默认在运行结束后由作者节点释放显存。
 
-## 安装
+> **许可与来源**　这是独立社区适配。随插件提供的 [原版 TELA 节点](vendor/ORIGIN.md) 以及独立下载的 [引擎](https://github.com/paolaoshi/ComfyUI-dapao-TELA/releases/tag/v0.3.0) 适用 [Business Source License 1.1 全文](vendor/LICENSE) 与 [第三方声明](vendor/THIRD_PARTY_NOTICES.txt)。请先阅读生产使用条件和限制。模型、CUDA 和媒体工具各自遵循原许可。发布包不含模型，也不代用户接受其他软件的协议。
+
+## RTX 30 / 40 / 50 系用户先看
+
+- 首次安装请使用含 studio_bundle/r2-rtx 的完整节点补丁，合并到 ComfyUI/custom_nodes，关闭旧服务后再运行。已装 TELA 工作流的用户保留原有模型和画布，不需要重下 W4A8。首次准备使用 Windows x64、Python 3.13 便携版、支持本卡的 PyTorch CUDA 环境和支持 CUDA 13 的显卡驱动。需要 MAGI-2-ComfyUI 的 Windows 适配版。已有独立环境会优先复用。
+- 双击节点目录下的 studio_bundle/显卡兼容检查.bat，查看实际设备和运行包。首次建议先运行同目录「首次准备环境.bat」。手动解压后直接运行 #21 也会按需准备，可能联网补依赖。驱动、VC++ 和主 Python 环境由整合包提供。
+- 同一套 CUDA 引擎带三种指令。按所选设备识别 SM 8.6（30 系）、8.9（40 系）、12.0（50 系）。同系列显存差异很大，架构匹配不保证每种参数都能出片。显存紧张先试低显存、短边 320P、3 秒、单图、25 帧直出，再逐项增加。需精修时改为 12.5 帧，先测短片。已有可用的 50 系 R2 默认保留。旧 30/40 系安装目录如果已有可核验的旧引擎，会并排安装新引擎并保留旧记录。陌生手工配置停止并提示。
+- 当前仅在 5090 D 上有硬件验证条件。30 / 40 系仅做目标架构编译、二进制核对和模拟机型检查。原作者 QTIP 工作流与 H3 不使用此切换逻辑。
+- Git 安装时会按需从 v0.3.0 自动获取并校验三架构运行包，已安装完整补丁则无需重复下载。保留原有 Windows 适配版 MAGI-2-ComfyUI。旧 v0.2.0 仅供 50 系。
+
+## 使用独立的 MAGI-2 原版工作流
+
+同一插件内可搜索 **大炮 MAGI-2 原版一体化** 与 **大炮 MAGI-2 原版精修**。这两个节点调用已安装的 [MAGI-2-ComfyUI](https://github.com/alisson-anjos/MAGI-2-ComfyUI) 及其 QTIP 2-bit 权重，运行时无需启动 TELA 服务。选择精修时作者节点包需提供 MAGI2Refiner、精修模型和一步 LoRA。后面的 TELA 引擎安装步骤适用于加速版。
+
+1. 文生留空，图生可直接放开场图。「全能参考」接受图片、音频和视频，默认按 ref_1、ref_2 编号。需要固定开头时，点某个图片文件名设为首帧，其余参考从 ref_1 重新编号。
+2. 选择显存预设、采样步数、种子和模型。Spark 可单独关闭。手动显存缓存、采样器与调度器在高级设置。一次生成一条视频，最长 30 秒，能否完成取决于分辨率、参考数量和设备。
+3. 帧率选 12.5，默认先保存原片，再接原生精修输出 25 帧。推荐 512×896 或 896×512。选 25 帧直接保存原片。按 Ctrl+B 旁路精修，恢复时保持种子和原片输入不变即可使用 ComfyUI 仍保留的采样缓存。
+4. 输出目录为 ComfyUI/output/video/MAGI-2_Original，文件名含 QTIP_base 或 QTIP_refined。
+
+## 使用 Git 安装三架构版
 
 1. 使用支持 Git 地址的 ComfyUI-Manager 安装本仓库。也可以在 ComfyUI 的 custom_nodes 目录执行下方命令。请将 python 换成启动 ComfyUI 的 Python。
-2. 重启 ComfyUI，搜索 **dapao-TELA · MAGI-2 自动启动@炮老师的小课堂**。支持 install.py 的管理器会在首装时准备引擎。手动克隆或管理器跳过安装脚本时，第一次运行该节点会自动补齐。首次下载需要网络，也可以使用离线包。
+2. 重启 ComfyUI，打开已有 MAGI-2 TELA 工作流，使用 #21 一体化节点。支持 install.py 的管理器会在首装时准备引擎。手动克隆或管理器跳过安装脚本时，第一次运行该节点会自动补齐。首次下载需要网络，也可以使用离线包。
 3. 放好下表的模型，按接线说明运行。有同名官方节点时优先复用，缺少的三个节点由固定版本的上游源码补齐。无需再装 H3 或手动启动服务。只有实际运行本分支才会加载模型。
 
 ```powershell
@@ -17,9 +36,9 @@ python -m pip install -r ./ComfyUI-dapao-TELA/requirements.txt
 
 ### 适用范围
 
-- Windows x64、Python 3.11+、可用的 NVIDIA RTX 50 系 SM 12.0 显卡及 CUDA 13 兼容驱动。安装器检查 nvidia-smi、驱动版本和 [Microsoft VC++ x64 运行库](https://aka.ms/vs/17/release/vc_redist.x64.exe)。缺少系统驱动或 VC++ 时给出提示，不自动提权或改系统设置。
-- 在 RTX 5090 D 32 GB、96 GB 内存机器上开发测试。相同架构的其他卡也要考虑显存、内存和磁盘容量。先用小尺寸短片测试。暂未覆盖 30/40 系、Linux、macOS 或多 GPU 调度。
-- W4A8 主模型约 275 GB。建议使用高速 SSD。运行库下载约 112 MB。没有匹配依赖时，另需下载约 423 MB 的 [NVIDIA cuBLAS 包](https://pypi.org/project/nvidia-cublas/13.8.0.4/) 和约 198 MB 的 [FFmpeg 与 FFprobe](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-11-30-12-45)。解压、缓存和两份 VAE 转换请额外留足空间，建议至少预留 8 GB。
+- Windows x64、便携版 Python 3.13、可用的 NVIDIA SM 8.6、8.9 或 12.0 显卡及 CUDA 13 兼容驱动。安装器检查 nvidia-smi、驱动版本和 [Microsoft VC++ x64 运行库](https://aka.ms/vs/17/release/vc_redist.x64.exe)。缺少系统驱动或 VC++ 时给出提示，不自动提权或改系统设置。
+- 在 RTX 5090 D 32 GB、96 GB 内存机器上开发测试。相同架构的其他卡也要考虑显存、内存和磁盘容量。先用小尺寸短片测试。30、40 系待真机验证。暂未覆盖 Linux、macOS 或多 GPU 调度。
+- W4A8 主模型约 275 GB。建议使用高速 SSD。旧版 50 系 R1 运行库下载约 112 MB。多架构 R2 随补丁提供。没有匹配依赖时，另需下载约 423 MB 的 [NVIDIA cuBLAS 包](https://pypi.org/project/nvidia-cublas/13.8.0.4/) 和约 198 MB 的 [FFmpeg 与 FFprobe](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-11-30-12-45)。解压、缓存和两份 VAE 转换请额外留足空间，建议至少预留 8 GB。
 - 只从固定来源获取运行文件，优先复用通过校验的本机依赖。缺失时尝试直连，超时后可使用系统已有网络配置并续传。不会改代理、系统 PATH 或 H3 的引擎。安装时会验证发布包和文件 SHA-256。模型不在自动下载范围内。
 
 ## 模型放置
@@ -98,7 +117,7 @@ python -m pip install -r ./ComfyUI-dapao-TELA/requirements.txt
 
 - runtime/bin 保存本机引擎，downloads 保存下载包，deps 保存独立依赖，aux 保存已转换的 VAE，logs 保存启动日志。
 - dapao-tela.json 记录模型路径和预算。已有手工配置不会自动改写。更换模型位置后可以修改该文件，或将其另存改名，待下次执行重新识别。高级用户可参考 [配置示例](config.example.json)。vram_budget 控制常驻权重，ram_budget 控制锁页内存上限，另需显存工作区。
-- [运行包清单](runtime_release.json) 固定本次版本。离线时把原名引擎 ZIP 和缺失依赖的原包放入运行目录的 downloads，或通过 `DAPAO_TELA_ARCHIVES` 指向离线包目录。依赖名称和校验值见 [依赖清单源码](runtime_deps.py)。设置 `DAPAO_TELA_OFFLINE=1` 可禁止下载。
+- [运行包校验清单](studio_bundle/runtime.sha256.json) 固定本次版本，下载地址和 ZIP 校验值见 [install.py](install.py)。离线时把原名引擎 ZIP 和缺失依赖的原包放入运行目录的 downloads，或通过 `DAPAO_TELA_ARCHIVES` 指向离线包目录。依赖名称和校验值见 [依赖清单源码](runtime_deps.py)。设置 `DAPAO_TELA_OFFLINE=1` 可禁止下载。
 - 引擎仅把自动下载的依赖注入自己的进程。确需使用自备媒体工具时，可通过 `TELA_FFMPEG`、`TELA_FFPROBE` 指定可信程序的绝对路径。请勿使用来源不明的文件。
 - 在插件目录运行 `python install.py` 可单独执行环境准备。使用 `python install.py --offline` 可检查离线安装。已装版本不会被覆盖。
 

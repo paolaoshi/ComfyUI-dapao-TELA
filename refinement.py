@@ -310,8 +310,7 @@ def draft(job,home,timing=None):
     if not f.is_file() or file_hash(f)!=key:raise RuntimeError("本次素材编码不可用。")
     active=mgr.read(home/"active_runtime.json")["active"]
     exe=mgr.bin_dir(home,active["name"])
-    if (active.get("reference_format")!=2 or active.get("abi")!=5 or active.get("sha256")!=mgr._R2_FILES
-            or mgr.fingerprint(exe)!=mgr._R2_FILES):
+    if not mgr.is_r2(active,exe):
         raise RuntimeError("保留底片需要已验证的 R2 采样数据导出支持。其他版本仍可走直接出片。")
     free=_available(home)
     opts,env=mgr.paths(home,without_lora=not job["use_lora"],**({"model_overrides":job["models"]} if job.get("models") else {}))

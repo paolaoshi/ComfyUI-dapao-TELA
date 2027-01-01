@@ -232,7 +232,7 @@ def generate(home,plan,prompt,spec,image,sound,track,width,height,seconds,fps,te
     with mgr.lock(home):
         active=mgr.read(home/'active_runtime.json')['active']
         exe=mgr.bin_dir(home,active['name'])
-        if active.get('reference_format')!=2 or active.get('abi')!=5 or mgr.fingerprint(exe)!=mgr._R2_FILES:
+        if not mgr.is_r2(active,exe):
             raise RuntimeError("分段续拍需要经过核验的本机 R2 运行库。")
         wave=sound['waveform'] if sound else None
         cfg['engine']=active['sha256'];cfg['config']=ref.file_hash(home/'dapao-tela.json')

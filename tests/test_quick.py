@@ -119,12 +119,13 @@ class Quick(unittest.TestCase):
         refiner=q.DapaoTelaMagi2Refine()
         def media_out(*args,**kwargs):
             return (None,{"dapao_stage":dict(self.plan,key="c"*64,signature=self.ident())},None,None,None,"ok")
-        with patch.object(q.magi2,"_service_dir",return_value=self.home),patch.object(q.ref,"output_dir",return_value=self.home), \
+        with patch.object(q.magi2,"_prepare_studio") as prepare, patch.object(q.magi2,"_service_dir",return_value=self.home),patch.object(q.ref,"output_dir",return_value=self.home), \
              patch.object(choices,"resolve",return_value={}),patch.object(studio,"_options",return_value=fake), \
              patch.object(media.DapaoTelaMagi2Media,"route",side_effect=media_out), \
              patch.object(q,"generate",return_value=(base,record))as gen, \
              patch.object(q,"refine",return_value=(self.home/"refined.mp4",dict(width=1920,height=1080)))as refine:
             first=studio.prepare(**params)["result"]
+            prepare.assert_called_once_with(self.home)
             self.assertFalse(first[1]["reused"])
             # The native bypass omits the refinement node. An enabled node always runs.
             self.assertEqual(refiner.run(*first,220,q.ref.FHD,"ref","lora")["ui"]["stage"],["refine"])

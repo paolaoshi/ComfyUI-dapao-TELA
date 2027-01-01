@@ -76,7 +76,7 @@ function setup(n){
         if(!steps.length){
             for(let i=4;i<=10;i++)steps.add(new Option(i+" 步",String(i)));
             const group=document.createElement("optgroup");group.label="其他步数";
-            for(let i=1;i<=100;i++)if(i<4||i>10)group.append(new Option(i+" 步",String(i)));
+            for(let i=1;i<=(original?32:100);i++)if(i<4||i>10)group.append(new Option(i+" 步",String(i)));
             steps.append(group);
         }
         steps.value=count;steps.disabled=!!wired(n,"steps");mem.value=get(n,"vram_mode");mem.disabled=!!wired(n,"vram_mode");
@@ -209,11 +209,20 @@ app.registerExtension({
 
 // A single generation panel on #21. ComfyUI still owns the widgets and queue.
 const STUDIO="DapaoTelaMagi2Studio", REFINE="DapaoTelaMagi2Refine";
+const ORIGINAL="DapaoMagi2OriginalStudio", QREF="DapaoMagi2OriginalRefine";
+const isRefiner=type=>type===REFINE||type===QREF;
 export function mountStudio(n,refreshMedia){
+    const original=n.comfyClass===ORIGINAL;
     if(panels.has(n))return;
     const keys=["width","height","seconds","fps","seed","control_after_generate","steps","vram_mode","auto_release",
         "use_lora","spark_enabled","spark_topk","checkpoint","text_encoder","vae","audio_decoder","turbo_vae","lora","lora_strength",
         "sampler","shift","knots","step_cache","ref_tokens","ref_cache","latent_upscaler","controlnet","spark_warmup","extra_options"];
+    if(original){
+        keys.splice(keys.indexOf("auto_release"),1);
+        keys.push("sampler_name","scheduler","speed_mode","top_k","video_shift","audio_shift","attention_backend",
+            "save_resume_checkpoint","skip_layers","tile_size","ram_gb","vram_cache_gb","experts_per_batch",
+            "token_chunk","prefetch","fast_grouped_mm","direct_io","progressive_experts_dir","progressive_bpw");
+    }
     if(!keys.slice(0,18).every(k=>field(n,k)))return;
     for(const k of keys){
         const w=field(n,k);if(!w)continue;
@@ -275,6 +284,8 @@ export function mountStudio(n,refreshMedia){
     };
     for(const k of ["vram_mode","checkpoint","text_encoder","vae","audio_decoder","turbo_vae","lora"]){
         choices(k,field(n,k).options.values,v=>{
+            if(original&&k==="vram_mode")return ({"Auto (Detect GPU)":"自动检测","8-12 GB (Ultra Low VRAM)":"8–12 GB · 超低显存",
+                "16 GB (Low VRAM)":"16 GB · 低显存","24 GB (Balanced)":"24 GB · 均衡","32 GB (Fast)":"32 GB · 快速","Manual":"手动设置"})[v]||v;
             if(k!=="lora")return v;
             if(/dmd2_v3_4-6step/i.test(v))return "V3 推荐 · "+v;
             if(/dmd2_v4_4-6step/i.test(v))return "V4 实验版 · "+v;
@@ -306,6 +317,11 @@ export function mountStudio(n,refreshMedia){
         if(resolution.value==="custom"){storeSize();return;}
         const [x,y]=ratio.value==="custom"?sides():ratio.value.split(":").map(Number);
         const size=resolution.value;
+        if(original&&size==="512"&&["9:16","16:9"].includes(ratio.value)){
+            const portrait=ratio.value==="9:16";
+            edit(n,"width",portrait?512:896);edit(n,"height",portrait?896:512);
+            storeSize();draw(true);refreshMedia();return;
+        }
         const s=size.startsWith("mp")?Math.sqrt(Number(size.slice(2))*1e6/(x*y)):Number(size)/Math.min(x,y);
         if(Math.max(x*s,y*s)>2056||Math.min(x*s,y*s)<120){
             restoreSize();el(".preview").textContent="这个比例和档位超出 128–2048 像素范围，请换小一点的档位或自定义宽高。";return;
@@ -334,8 +350,8 @@ export function mountStudio(n,refreshMedia){
     function downstream(type,node){
         return n.graph?._nodes?.find(x=>x.type===type&&upstream(x,"video")===node);
     }
-    const branch=()=>n.graph?._nodes?.find(x=>x.type===REFINE&&upstream(x,"source")===n);
-    const enabled=()=>branch()?.mode===0;
+    const branch=()=>n.graph?._nodes?.find(x=>x.type===(original?QREF:REFINE)&&upstream(x,"source")===n);
+    const enabled=()=>branch()?.mode===0&&(!original||Number(val("fps"))===12.5);
     const locked=()=>val("control_after_generate")==="fixed";
     function draw(force=false){
         const target=branch();
@@ -347,7 +363,7 @@ export function mountStudio(n,refreshMedia){
         signature=sig;
         restoreSize();
         const [w,h]=sides(),fps=Number(val("fps")),sec=Number(val("seconds")),req=Math.ceil(sec*fps-1e-6);
-        const frames=cutting?req:fps===12.5?Math.min(373,1+4*Math.round((sec*fps-1)/4)):2+4*Math.ceil((req-2)/4);
+        const frames=original&&fps===12.5?1+4*Math.ceil((req-1)/4):cutting?req:fps===12.5?Math.min(373,1+4*Math.round((sec*fps-1)/4)):2+4*Math.ceil((req-2)/4);
         el(".preview").textContent=w+" × "+h+"　·　"+(w*h/1e6).toFixed(3)+" MP　·　"+fps+" 帧/秒　·　"+frames+" 帧　·　预计 "+(frames/fps).toFixed(2)+" 秒";
         for(const e of box.querySelectorAll("[data-k]")){
             const k=e.dataset.k;
@@ -373,7 +389,11 @@ export function mountStudio(n,refreshMedia){
         }
         ui("lora").disabled=ui("lora_strength").disabled=!val("use_lora");
         ui("spark_topk").disabled=!val("spark_enabled");
-        ui("auto_release").hidden=fps===12.5;el(".auto").hidden=fps!==12.5;
+        ui("auto_release").hidden=original||fps===12.5;el(".auto").hidden=!original&&fps!==12.5;
+        if(original){
+            ui("auto_release").style.display="none";
+            el(".auto").textContent=val("vram_mode")==="Manual"?"缓存量在高级设置调整":"由原版管理显存";
+        }
         const sparkTip="Spark 让每一步优先计算相关画面块。默认 0.25，约保留四分之一的画面块参与比较。调高会增加计算量，帧数和分辨率不变。";
         ui("spark_enabled").title=(val("spark_enabled")?"已开启。":"已关闭，保留比例不生效。")+sparkTip;
         ui("spark_topk").title=ui("spark_topk").parentElement.title=ui("spark_enabled").title;
@@ -381,7 +401,8 @@ export function mountStudio(n,refreshMedia){
         const current=JSON.stringify([sides(),fps,sec,get(target,"output_size"),val("seed"),val("steps"),val("use_lora"),val("spark_enabled"),val("prompt"),val("assets"),enabled()]);
         if(!active&&current!==status){
             status=current;
-            message(enabled()?"精修已开启":"精修已关闭",enabled()?
+            if(original&&fps===25)message("25 帧直出","只保存原片。要做原生精修，请在生成前选 12.5 帧/秒。");
+            else message(enabled()?"精修已开启":"精修已关闭",enabled()?
                 "一次运行生成原片并精修。种子和输入不变，直接复用原片精修。":
                 "本次只保存原片。选中精修节点按 Ctrl+B 开启精修。");
         }
@@ -464,6 +485,11 @@ export function mountStudio(n,refreshMedia){
     });
     listen("progress",ev=>{
         if(!ours(ev.node)||!active||!thisRun(ev)||!ev.max||phase==="media"||saveSince||timing)return;
+        if(original){
+            const label=phase==="refine"?"正在精修":ev.max===40*Number(val("steps"))?"采样第 "+Math.min(Number(val("steps")),Math.floor(ev.value/40)+1)+"/"+val("steps")+" 步":"正在生成原片";
+            message(label,Math.round(ev.value/ev.max*100)+"% · 本阶段 "+((performance.now()-stageSince)/1000).toFixed(1)+" 秒",ev.value,ev.max);
+            return;
+        }
         const done=ev.value>=ev.max;
         const detail=phase==="refine"&&ev.max===30?"已完成 "+ev.value+"/30 层":"进度 "+Math.round(100*ev.value/ev.max)+"%";
         message(phase==="refine"?"正在精修原片":"正在生成原片",done?"正在准备视频和声音。":detail);
@@ -521,17 +547,29 @@ const NATIVE="按模型比例（不裁边）", FULL_HD="短边 1080P";
 const observedRefiners=new WeakSet();
 function syncOutput(node){
     const studio=upstream(node,"source");
-    if(studio?.type!==STUDIO)return;
+    if(studio?.type!==STUDIO&&studio?.type!==ORIGINAL)return;
+    // Only the original sampler needs 12.5 fps. Preserve a manually bypassed branch.
+    if(studio.type===ORIGINAL){
+        const props=node.properties??={};
+        if(Number(get(studio,"fps"))===25&&node.mode===0){
+            props.dapao_qtip_direct=true;
+            node.mode=4;
+        }else if(Number(get(studio,"fps"))===12.5&&props.dapao_qtip_direct){
+            delete props.dapao_qtip_direct;
+            if(node.mode===4)node.mode=0;
+        }
+    }
+    const skip=node.mode!==0;
     const all=node.graph?._nodes||[];
     const separate=all.some(x=>x.type==="SaveVideo"&&upstream(x,"video")===studio&&x.mode===0);
     for(const out of all){
         if(out.type!=="SaveVideo"||upstream(out,"video")!==node)continue;
         const props=out.properties??={};
-        if(separate&&node.mode!==0&&out.mode===0){
+        if(separate&&skip&&out.mode===0){
             props.dapao_refiner_bypass=true;
             out.mode=2;
             out.setDirtyCanvas?.(true,true);
-        }else if(props.dapao_refiner_bypass&&(!separate||node.mode===0)){
+        }else if(props.dapao_refiner_bypass&&(!separate||!skip)){
             delete props.dapao_refiner_bypass;
             if(out.mode===2)out.mode=0;
             out.setDirtyCanvas?.(true,true);
@@ -571,6 +609,15 @@ function refinePreview(node){
     }
     let tw=scaled(w,w>h),th=scaled(h,h>w);
     let note="按模型比例放大，保留画面边缘";
+    if(node.type===QREF){
+        if(Number(get(base,"fps"))===25)return ["25 帧直出 · 只保存原片","原生精修需要 12.5 帧/秒的原片"];
+        if(size==="宽高各 2 倍"){tw=w*2;th=h*2;note="宽高各放大 2 倍";}
+        else if(size!==NATIVE&&Math.min(tw,th)===1088&&Math.max(tw,th)===1920){
+            if(tw===1088)tw=1080;else th=1080;
+            note="居中裁去两边各 4 像素";
+        }
+        return ["原片 "+w+"×"+h+"   →   精修 "+tw+"×"+th+"   ·   25 帧/秒",note];
+    }
     if(size===FULL_HD){
         const edge=Math.abs(9*long-16*short)<=0.4*short?1920:2*evenRound(long*540/short);
         [tw,th]=w>=h?[edge,1080]:[1080,edge];
@@ -609,9 +656,9 @@ function mountRefiner(n){
 }
 app.registerExtension({
     name:"dapao.tela.refiner.output",
-    nodeCreated(n){if(n.comfyClass===REFINE)mountRefiner(n);},
+    nodeCreated(n){if(isRefiner(n.comfyClass))mountRefiner(n);},
     loadedGraphNode(n){
-        if(n.comfyClass!==REFINE)return;
+        if(!isRefiner(n.comfyClass))return;
         mountRefiner(n);
         const w=field(n,"output_size");
         if(w?.value==="保留画面边缘")w.value=NATIVE;
@@ -622,6 +669,6 @@ app.registerExtension({
         if(n.size[1]<235)n.setSize?.([Math.max(420,n.size[0]),235]);
     },
     afterConfigureGraph(){
-        for(const n of app.graph?._nodes||[])if(n.type===REFINE)syncOutput(n);
+        for(const n of app.graph?._nodes||[])if(isRefiner(n.type))syncOutput(n);
     }
 });
